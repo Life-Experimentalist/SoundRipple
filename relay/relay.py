@@ -2,12 +2,14 @@
 
 Protocol: the client opens ws://host:PORT/?token=SECRET and sends binary
 frames of raw 16 bit little endian PCM, 44100 Hz, 2 channels. Any number of
-clients can stay connected. A speaker belongs to whichever client most recently
-started playing sound on it. A client that has been silent for a few seconds can
-lose it to another client at once, but the AirPlay session stays open through
-the pause, so playing again is not delayed by setting up a new one. It ends when
-the client disconnects, or after five minutes without sound (freeing the speaker
-for other uses). Clients using different speakers do not affect each other.
+clients can stay connected. A client that starts playing gets a free speaker, or
+one whose client has been silent for a few seconds, at once. A speaker another
+client is playing on moves only after about three seconds of sound from the new
+one, so a notification does not cut off music. The client that lost it does not
+take it back while it keeps playing. The AirPlay session stays open through a
+pause, so playing again is not delayed by setting up a new one. It ends when the
+client disconnects, or after five minutes without sound (freeing the speaker for
+other uses). Clients using different speakers do not affect each other.
 
 When it changes, the relay tells each client, as a JSON text frame, which of its
 speakers it cannot reach right now:
@@ -107,16 +109,18 @@ class Client:
         self.label = label
         self.delay_ms = delay_ms           # None: the relay's own latency settings
         self.last_audible = float("-inf")  # loop time of the last non-silent audio
+        self.audible_since = 0.0           # loop time the current run of sound started
         self.targets = []                  # (name, config) pairs this client plays to
         self.told = ([], [])               # the speaker status last sent to it
 
 
 class Slot:
     """What is playing on one speaker right now."""
-    def __init__(self, owner, reader, task):
+    def __init__(self, owner, reader, task, since):
         self.owner = owner
         self.reader = reader
         self.task = task
+        self.since = since  # loop time the owner got the speaker
 
 
 class Relay:
@@ -125,7 +129,8 @@ class Relay:
     IDLE_S = 4.0           # silent this long and another client can have the speaker
     HOLD_S = 300           # silent this long and the AirPlay session ends if nobody took it
     RECLAIM_GAP_S = 1.0    # silent this long and playing again counts as a fresh start
-    RETRY_S = 5.0          # wait after a failed AirPlay session before trying that speaker again
+    TAKEOVER_S = 3.0       # sound this long from another client takes a speaker that is playing
+    RETRY_S = 5.0         # wait after a failed AirPlay session before trying that speaker again
     KEEP_S = 600           # a speaker no scan finds stays known this long
     ASK_S = 2              # wait for a missed speaker to answer when asked at its own address
     REFRESH_S = 90         # background rescan interval, keeps the known speakers current
@@ -296,15 +301,31 @@ class Relay:
         """Make this client the one playing on a speaker. The previous player is cut off first."""
         old = self.slots.get(conf.identifier)
         after = self.closing.pop(conf.identifier, None)
+        since = asyncio.get_running_loop().time()
         if old is not None:
             old.reader.feed_eof()
             after = old.task
-            if old.owner is not client:
+            if old.owner is client:
+                since = old.since  # a restart, the speaker did not change hands
+            else:
                 log.info("%s taken from %s by %s", name, old.owner.label, client.label)
         reader = asyncio.StreamReader()
         reader.delay_ms = client.delay_ms
         task = asyncio.create_task(self._play(reader, name, conf, after))
-        self.slots[conf.identifier] = Slot(client, reader, task)
+        self.slots[conf.identifier] = Slot(client, reader, task, since)
+
+    def _may_claim(self, client, slot, now):
+        """Whether a client that is playing now gets a speaker. A free or paused one is
+        its at once. One that someone else is playing on takes TAKEOVER_S of sound, so a
+        notification does not cut off music. A client that was already playing when it
+        lost the speaker waits: only sound that started after the owner got it counts."""
+        if slot is None:
+            return True
+        if slot.owner is client:
+            return False
+        if now - slot.owner.last_audible > self.IDLE_S:
+            return True
+        return client.audible_since >= slot.since and now - client.audible_since >= self.TAKEOVER_S
 
     def _release(self, identifier):
         slot = self.slots.pop(identifier, None)
@@ -432,15 +453,13 @@ class Relay:
                 for _, conf in targets:
                     self._reap(conf.identifier)
                 if level >= self.SILENCE_LEVEL:
-                    # A client that just started playing takes the speakers. One that has been
-                    # playing all along and lost them waits until they are free again.
-                    fresh = now - client.last_audible > self.RECLAIM_GAP_S
+                    if now - client.last_audible > self.RECLAIM_GAP_S:
+                        client.audible_since = now
                     client.last_audible = now
                     for name, conf in targets:
                         if now < self.retry_at.get(conf.identifier, 0):
                             continue
-                        slot = self.slots.get(conf.identifier)
-                        if slot is None or (slot.owner is not client and (fresh or now - slot.owner.last_audible > self.IDLE_S)):
+                        if self._may_claim(client, self.slots.get(conf.identifier), now):
                             self._claim(client, name, conf)
                 for _, conf in targets:
                     slot = self.slots.get(conf.identifier)

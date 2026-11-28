@@ -169,6 +169,7 @@ async def test_notice_without_audio():
     relay.devices = [dev("A")]
     relay.scanned_at = time.monotonic() + 1e9
     relay.IDLE_S = 1.0
+    relay.TAKEOVER_S = 0
     janitor = asyncio.create_task(relay.janitor())
     async with serve(relay.handler, "127.0.0.1", 0) as server:
         port = server.sockets[0].getsockname()[1]
@@ -500,12 +501,67 @@ async def test_changing_the_delay_restarts_the_session():
         await phone.close(); await laptop.close(); await asyncio.sleep(0.2)
 
 
+async def test_takeover_needs_sustained_sound():
+    """A short sound must not cut off another client's music, and the client that loses a
+    speaker must not take it straight back."""
+    events.clear()
+    relay = r.Relay([], "tok")
+    relay.devices = [dev("A"), dev("B")]
+    relay.scanned_at = time.monotonic() + 1e9
+    relay.IDLE_S = 1.0
+    relay.RECLAIM_GAP_S = 0.3
+    relay.TAKEOVER_S = 0.8
+    async with serve(relay.handler, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        url = f"ws://127.0.0.1:{port}/?token=tok&target=A"
+        phone = await connect(url)
+        laptop = await connect(url + "&target=B")
+
+        async def play(seconds, *clients):
+            end = time.monotonic() + seconds
+            while time.monotonic() < end:
+                for ws in clients:
+                    await ws.send(loud())
+                await asyncio.sleep(0.05)
+
+        def owner():
+            return relay.slots["a"].owner
+
+        await play(0.2, phone)
+        phone_client = owner()
+        await play(0.3, phone, laptop)  # a ding: too short for A, but the free B is the laptop's at once
+        assert owner() is phone_client and relay.slots["b"].owner is not phone_client, relay.slots
+        got = await notices(laptop)
+        assert got == [{"type": "speakers", "taken": ["A"], "unreachable": []}], got
+        await play(0.6, phone)
+        await play(0.4, phone, laptop)  # a second ding does not add to the first
+        assert owner() is phone_client
+        await play(0.6, phone)
+        await play(1.3, phone, laptop)  # music: A moves to the laptop
+        laptop_client = owner()
+        assert laptop_client is not phone_client
+        await play(1.2, phone, laptop)  # the phone never stopped, so it waits
+        assert owner() is laptop_client
+        await play(0.6, laptop)         # the phone pauses, then plays again
+        await play(0.4, laptop, phone)
+        assert owner() is laptop_client, "it needs the same sustained sound"
+        await play(0.8, laptop, phone)
+        assert owner() is phone_client
+        # the laptop kept playing all along, so now it waits until the phone goes quiet
+        await play(1.0, laptop, phone)
+        assert owner() is phone_client
+        await play(1.4, laptop)
+        assert owner() is laptop_client
+        await phone.close(); await laptop.close(); await asyncio.sleep(0.2)
+
+
 async def main():
     r.Relay._play = fake_play
     relay = r.Relay([], "tok")
     relay.devices = [dev("A"), dev("B")]
     relay.scanned_at = time.monotonic() + 1e9
     relay.IDLE_S = 1.0
+    relay.TAKEOVER_S = 0  # these checks are about who ends up with what, not how fast
     asyncio.create_task(relay.janitor())
     async with serve(relay.handler, "127.0.0.1", 0) as server:
         port = server.sockets[0].getsockname()[1]
@@ -560,6 +616,7 @@ async def main():
     await test_delay_sets_the_buffering()
     test_parse_delay()
     await test_changing_the_delay_restarts_the_session()
+    await test_takeover_needs_sustained_sound()
     print("ok")
 
 
