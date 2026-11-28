@@ -30,7 +30,7 @@
   --warning-tint: light-dark(oklch(93.1% 0.107 94.6 / 0.45), oklch(35.3% 0.079 65 / 0.45));
   --warning-text: light-dark(oklch(59.7% 0.144 57.5), oklch(75% 0.183 55.934));
   --info-tint: light-dark(oklch(93.2% 0.032 255.6 / 0.7), oklch(38% 0.145 265.5 / 0.3));
-  --shadow: light-dark(0 1px 2px oklch(0% 0 0 / 0.06), 0 1px 2px oklch(0% 0 0 / 0.3));
+  --shadow: 0 1px 2px light-dark(oklch(0% 0 0 / 0.06), oklch(0% 0 0 / 0.3));
   --radius: 8px;
   --radius-card: 12px;
   font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
