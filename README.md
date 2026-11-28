@@ -9,7 +9,7 @@ Windows PC ("This PC" mode)  ----------AirPlay----------->  speakers
 
 The relay is a small Python program. It can run on any machine that is on the same network as the speakers: a Raspberry Pi, a mini PC, a NAS, a home server, or the PC you are casting from. The phone or PC only needs to reach the relay's address.
 
-The Android app needs a relay. The Windows app does not need a separate one when the PC is on the same network as the speakers: its This PC mode runs the relay code inside the app (see [windows/README.md](windows/README.md)). It can also use a separate relay.
+The Android app needs a relay. The Windows app does not need a separate one when the PC is on the same network as the speakers: its This PC mode runs the relay code inside the app (see [windows/README.md](windows/README.md)). It can also use a separate relay: in its default Auto mode it uses your relay when one answers and This PC otherwise.
 
 ## Pieces
 
