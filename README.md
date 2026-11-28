@@ -4,15 +4,18 @@ Play your phone's or PC's sound on AirPlay speakers (HomePods, Apple TV, other A
 
 ```
 phone / PC  --WebSocket, raw audio-->  relay  --AirPlay-->  speakers
+Windows PC ("This PC" mode)  ----------AirPlay----------->  speakers
 ```
 
 The relay is a small Python program. It can run on any machine that is on the same network as the speakers: a Raspberry Pi, a mini PC, a NAS, a home server, or the PC you are casting from. The phone or PC only needs to reach the relay's address.
+
+The Android app needs a relay. The Windows app does not need a separate one when the PC is on the same network as the speakers: its This PC mode runs the relay code inside the app (see [windows/README.md](windows/README.md)). It can also use a separate relay.
 
 ## Pieces
 
 - `relay/`: the relay (Python 3.11 or newer, uses pyatv).
 - `android/`: Android app (Android 10 or newer). Captures other apps' audio with the system capture API.
-- `windows/`: Windows app, sends what the PC is playing.
+- `windows/`: Windows app, sends what the PC is playing, straight to the speakers or through a relay.
 - `deploy/install.sh`: installs the relay as a service on a Debian or Ubuntu machine.
 
 ## Run the relay
@@ -53,6 +56,8 @@ A firewall that drops incoming traffic by default will stop the relay, and the s
 Test from a second device. A check run on the relay machine itself goes around the firewall. Tried behind a Debian nftables firewall with a HomePod: with only the TCP port open the speaker never answered the setup request, and the stream started once the UDP range was allowed too. The part about discovery replies has not been tested.
 
 ## Use the apps
+
+This section is about casting through a relay. For the Windows app without a separate one, see [windows/README.md](windows/README.md).
 
 Give the app the relay's address, one per line, tried in order:
 
