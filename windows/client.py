@@ -35,6 +35,8 @@ FATAL_MESSAGES = {
     CLOSE_REPLACED: "Another client took over the relay. Stopped.",
 }
 
+NO_SPEAKER_HERE = "None of the chosen speakers was found on this network. Choose speakers again."
+
 Status = namedtuple("Status", "text level error notice", defaults=(False,))
 
 
@@ -179,8 +181,9 @@ class Streamer:
     touches the GUI: the GUI reads status() now and then.
     """
 
-    def __init__(self, addresses, targets=(), cf_id="", cf_secret="", source=None):
+    def __init__(self, addresses, targets=(), cf_id="", cf_secret="", source=None, label=""):
         self.addresses = list(addresses)
+        self.label = label    # shown instead of host:port, for the engine inside this app
         self.targets = list(targets)
         self.headers = cf_headers(cf_id, cf_secret)
         self.source = source  # has start(feed), stop() and an error attribute
@@ -248,7 +251,7 @@ class Streamer:
         try:
             while not self._stop.is_set():
                 address = self.addresses[index]
-                where = host_of(address)
+                where = self.label or host_of(address)
                 self._set(f"Connecting to {where}")
                 code, error = self._connect_once(address, where)
                 if error:
@@ -257,7 +260,8 @@ class Streamer:
                     self._stop.wait(ROUND_DELAY if index == 0 else NEXT_ADDRESS_DELAY)
                     continue
                 if code in FATAL_MESSAGES:
-                    self._set(FATAL_MESSAGES[code], error=True)
+                    local = self.label and code == CLOSE_NO_SPEAKER
+                    self._set(NO_SPEAKER_HERE if local else FATAL_MESSAGES[code], error=True)
                     return
                 index = 0  # after a drop, start again with the nearest address
                 if not self._stop.is_set():
@@ -325,9 +329,10 @@ def settings_path():
                         "AudioBridge", "settings.json")
 
 
-DEFAULT_SETTINGS = {"addresses": "", "cf_id": "", "cf_secret": "", "targets": [], "device": "",
-                    "theme": "system"}
+DEFAULT_SETTINGS = {"mode": "direct", "addresses": "", "cf_id": "", "cf_secret": "", "targets": [],
+                    "device": "", "theme": "system"}
 THEMES = ("system", "light", "dark")
+MODES = ("direct", "relay")   # direct: this PC sends AirPlay itself
 
 
 def load_settings(path=None):
@@ -342,6 +347,10 @@ def load_settings(path=None):
                 for k, v in DEFAULT_SETTINGS.items()}
     if settings["theme"] not in THEMES:
         settings["theme"] = "system"
+    if "mode" not in saved and settings["addresses"].strip():
+        settings["mode"] = "relay"  # saved before there was a choice, with a relay set up
+    if settings["mode"] not in MODES:
+        settings["mode"] = "direct"
     return settings
 
 

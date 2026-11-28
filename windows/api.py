@@ -8,15 +8,18 @@ import threading
 
 import capture
 import client
+import engine
 
 VERSION = "1.7"
 NOT_CASTING = "Not casting"
+NO_SPEAKER_CHOSEN = "Choose at least one speaker first"
 
 
 class Api:
     def __init__(self, settings_file=None, source_factory=capture.Capture, list_devices=capture.list_devices,
-                 title_bar=None):
+                 title_bar=None, local_engine=None):
         self._file = settings_file
+        self._engine = local_engine or engine.Engine()  # starts only when first used
         self._source_factory = source_factory
         self._list_devices = list_devices
         self._settings = client.load_settings(settings_file)
@@ -57,6 +60,8 @@ class Api:
                 merged[key] = value.strip() if isinstance(value, str) and key != "addresses" else value
         if merged["theme"] not in client.THEMES:
             merged["theme"] = "system"
+        if merged["mode"] not in client.MODES:
+            merged["mode"] = self._settings["mode"]
         self._settings = merged
         try:
             client.save_settings(merged, self._file)
@@ -66,10 +71,46 @@ class Api:
 
     # Speakers
 
-    def fetch_speakers(self, addresses, cf_id="", cf_secret=""):
-        """Ask the relay which speakers it sees. Blocks for a few seconds, so call it with await."""
+    def prepare(self):
+        """In "This PC" mode, start the engine early so it has found the speakers
+        by the time someone asks for the list."""
+        if self._settings["mode"] == "direct":
+            try:
+                self._engine.address()
+            except RuntimeError:
+                pass  # choosing speakers or starting reports it
+
+    def fetch_speakers(self, addresses, cf_id="", cf_secret="", mode=""):
+        """Ask the relay, or this PC's own engine, which speakers it sees.
+        Blocks for a few seconds, so call it with await."""
+        if (mode or self._settings["mode"]) == "direct":
+            try:
+                addresses, cf_id, cf_secret = self._engine.address(), "", ""
+            except RuntimeError as exc:
+                return {"devices": None, "error": str(exc)}
         found, error = client.fetch_devices(client.split_addresses(addresses or ""), cf_id or "", cf_secret or "")
         return {"devices": found, "error": error}
+
+    # Pairing (this PC's engine only; a separate relay is paired where it runs)
+
+    def begin_pairing(self, name):
+        """Make a receiver show its code. Returns an error text, or an empty string."""
+        return self._pairing_step(self._engine.begin_pairing, name)
+
+    def finish_pairing(self, code):
+        return self._pairing_step(self._engine.finish_pairing, str(code).strip())
+
+    def cancel_pairing(self):
+        return self._pairing_step(self._engine.cancel_pairing)
+
+    def _pairing_step(self, step, *args):
+        try:
+            step(*args)
+        except RuntimeError as exc:
+            return str(exc)
+        except Exception as exc:
+            return f"Pairing failed ({type(exc).__name__}). Press Pair to try again."
+        return ""
 
     # Start and stop
 
@@ -80,16 +121,27 @@ class Api:
                 return ""
             self.save_settings(values)
             s = self._settings
-            addresses = client.split_addresses(s["addresses"])
-            error = client.check_addresses(addresses)
+            cf_id, cf_secret, label = s["cf_id"], s["cf_secret"], ""
+            if s["mode"] == "direct":
+                addresses, cf_id, cf_secret = [], "", ""
+                error = "" if s["targets"] else NO_SPEAKER_CHOSEN
+                if not error:
+                    try:
+                        addresses = [self._engine.address()]
+                        label = ", ".join(s["targets"])
+                    except RuntimeError as exc:
+                        error = str(exc)
+            else:
+                addresses = client.split_addresses(s["addresses"])
+                error = client.check_addresses(addresses)
             if error:
                 self._message = (error, True)
                 return error
             self._message = None
             self._meter = 0.0
             self._stopping = False
-            self._streamer = client.Streamer(addresses, s["targets"], s["cf_id"], s["cf_secret"],
-                                             source=self._source_factory(s["device"]))
+            self._streamer = client.Streamer(addresses, s["targets"], cf_id, cf_secret,
+                                             source=self._source_factory(s["device"]), label=label)
             self._streamer.start()
             return ""
 

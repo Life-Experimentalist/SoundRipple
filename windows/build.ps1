@@ -7,6 +7,7 @@ Set-Location $PSScriptRoot
 uv run --with pyinstaller pyinstaller --noconfirm --clean --onefile --windowed `
     --name AudioBridge --distpath dist --workpath build --specpath build `
     --add-data "$PSScriptRoot\ui;ui" --collect-all webview `
+    --paths "$PSScriptRoot\..\relay" `
     audiobridge_win.py
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

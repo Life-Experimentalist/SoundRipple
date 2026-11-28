@@ -5,8 +5,11 @@ description = "Windows client for AudioBridge: sends this PC's playback audio to
 requires-python = ">=3.12"
 dependencies = [
     "numpy",
+    "pyatv>=0.18.0",
     "pyaudiowpatch",
     "pywebview>=6.2.1",
     "soxr",
+    # srptools 2.x changed its API and breaks pyatv's AirPlay pairing.
+    "srptools==1.0.1",
     "websockets>=15",
 ]

@@ -3,7 +3,9 @@
 const $ = (id) => document.getElementById(id);
 let api = null;
 let state = null;          // from api.get_state()
-let targets = [];          // chosen speaker names, empty means the relay default
+let targets = [];          // chosen speaker names; in relay mode, empty means the relay default
+let mode = "direct";       // "direct": this PC sends AirPlay itself, "relay": a relay does
+let pairing = null;        // the speaker row being paired
 let theme = "system";
 let running = false;
 let saveTimer = null;
@@ -11,6 +13,7 @@ let saveTimer = null;
 function values() {
   const picked = $("device").value;
   return {
+    mode: mode,
     addresses: $("addresses").value.trim(),
     cf_id: $("cf-id").value.trim(),
     cf_secret: $("cf-secret").value.trim(),
@@ -32,7 +35,7 @@ function applyTheme(choice) {
   const root = document.documentElement;
   if (choice === "system") root.removeAttribute("data-theme");
   else root.setAttribute("data-theme", choice);
-  document.querySelectorAll(".segment button").forEach((b) =>
+  document.querySelectorAll("#theme button").forEach((b) =>
     b.setAttribute("aria-pressed", String(b.dataset.theme === choice)));
   tellTitleBar();
 }
@@ -43,6 +46,43 @@ function isDark() {
 
 function tellTitleBar() {
   if (api && api.title_bar_dark) api.title_bar_dark(isDark());
+}
+
+// Where the sound goes out from
+
+const MODE_TEXT = {
+  direct: {
+    help: "This PC sends the sound to the speakers itself. The PC and the speakers must be on the same network.",
+    speakers: "Press Choose to pick from the speakers on this network.",
+    none: "None chosen",
+    empty: "No AirPlay speakers found on this network yet. Try again in a few seconds.",
+  },
+  relay: {
+    help: "A relay (AudioBridge running on another computer) sends the sound to the speakers. Use it when this PC cannot reach them itself, or so that your devices take turns on the speakers.",
+    speakers: "Relay default means the speakers the relay was started with. Press Choose to pick others from the ones the relay can see.",
+    none: "Relay default",
+    empty: "The relay sees no AirPlay speakers",
+  },
+};
+
+function applyMode(choice) {
+  mode = choice;
+  document.querySelectorAll("#mode button").forEach((b) =>
+    b.setAttribute("aria-pressed", String(b.dataset.mode === choice)));
+  $("relay-fields").hidden = choice !== "relay";
+  $("speaker-default").hidden = choice !== "relay";
+  $("mode-help").textContent = MODE_TEXT[choice].help;
+  $("speakers-help").textContent = MODE_TEXT[choice].speakers;
+  speakersNote("", false);
+  showTargets();
+}
+
+async function switchMode(choice) {
+  if (choice === mode) return;
+  applyMode(choice);
+  clearTimeout(saveTimer);
+  await api.save_settings(values());
+  api.prepare();
 }
 
 // Audio devices
@@ -73,7 +113,7 @@ function showTargets() {
   if (!targets.length) {
     const b = document.createElement("span");
     b.className = "badge";
-    b.textContent = "Relay default";
+    b.textContent = MODE_TEXT[mode].none;
     box.appendChild(b);
     return;
   }
@@ -96,14 +136,16 @@ async function chooseSpeakers() {
   const button = $("choose");
   button.disabled = true;
   speakersNote("Looking for speakers...", false);
+  const asked = mode;
   let res;
   try {
-    res = await api.fetch_speakers($("addresses").value, $("cf-id").value, $("cf-secret").value);
+    res = await api.fetch_speakers($("addresses").value, $("cf-id").value, $("cf-secret").value, asked);
   } finally {
     button.disabled = false;
   }
+  if (asked !== mode) return;
   if (!res.devices) return speakersNote(res.error, true);
-  if (!res.devices.length) return speakersNote("The relay sees no AirPlay speakers", true);
+  if (!res.devices.length) return speakersNote(MODE_TEXT[mode].empty, true);
   speakersNote("", false);
   openDialog(res.devices);
 }
@@ -112,7 +154,11 @@ function openDialog(devices) {
   const list = $("speaker-list");
   list.replaceChildren();
   const known = devices.map((d) => d.name);
-  const rows = devices.map((d) => ({ name: d.name, meta: [d.address, d.model].filter(Boolean).join(", ") }));
+  const rows = devices.map((d) => ({
+    name: d.name,
+    meta: [d.address, d.model].filter(Boolean).join(", "),
+    needsPairing: d.pairing === "needed",
+  }));
   targets.filter((t) => !known.includes(t)).forEach((t) => rows.push({ name: t, meta: "not found right now" }));
   rows.forEach((row) => {
     const label = document.createElement("label");
@@ -128,11 +174,82 @@ function openDialog(devices) {
     const meta = document.createElement("div");
     meta.className = "meta";
     meta.textContent = row.meta;
+    if (row.needsPairing) meta.textContent += mode === "direct" ? ", needs pairing" : ", needs pairing on the relay";
     text.append(name, meta);
     label.append(box, text);
-    list.appendChild(label);
+    const line = document.createElement("div");
+    line.className = "speaker-row";
+    line.append(label);
+    if (row.needsPairing && mode === "direct") {
+      const pair = document.createElement("button");
+      pair.type = "button";
+      pair.className = "btn";
+      pair.textContent = "Pair";
+      pair.addEventListener("click", () => beginPairing({ name: row.name, button: pair, meta, box, base: row.meta }));
+      line.append(pair);
+    }
+    list.appendChild(line);
   });
+  endPairing();
+  pairNote("", false);
   $("speaker-dialog").showModal();
+}
+
+// Pairing (This PC mode): the receiver shows a code, the user types it here
+
+function pairNote(text, isError) {
+  const note = $("pair-note");
+  note.textContent = text;
+  note.hidden = !text;
+  note.className = "help" + (isError ? " error" : "");
+}
+
+function pairButtons(disabled) {
+  document.querySelectorAll("#speaker-list .speaker-row button").forEach((b) => (b.disabled = disabled));
+}
+
+function endPairing() {
+  pairing = null;
+  $("pair-box").hidden = true;
+  $("pair-code").value = "";
+  $("pair-confirm").disabled = false;
+  pairButtons(false);
+}
+
+async function beginPairing(row) {
+  pairButtons(true);
+  pairNote("Asking " + row.name + " to show a code...", false);
+  const error = await api.begin_pairing(row.name);
+  if (!$("speaker-dialog").open) return api.cancel_pairing();
+  if (error) {
+    pairButtons(false);
+    return pairNote(error, true);
+  }
+  pairing = row;
+  pairNote("", false);
+  $("pair-text").textContent = "Enter the code shown by " + row.name;
+  $("pair-box").hidden = false;
+  $("pair-code").focus();
+}
+
+async function confirmPairing() {
+  const row = pairing;
+  const code = $("pair-code").value.trim();
+  if (!row || !code || $("pair-confirm").disabled) return;
+  $("pair-confirm").disabled = true;
+  const error = await api.finish_pairing(code);
+  endPairing();
+  if (error) return pairNote(error, true);
+  row.button.remove();
+  row.meta.textContent = row.base + ", paired";
+  row.box.checked = true;
+  pairNote("Paired with " + row.name, false);
+}
+
+function cancelPairing() {
+  if (!pairing) return;
+  api.cancel_pairing();
+  endPairing();
 }
 
 function closeDialog(result) {
@@ -189,8 +306,9 @@ async function init() {
   $("cf-id").value = s.cf_id;
   $("cf-secret").value = s.cf_secret;
   targets = s.targets;
-  showTargets();
+  applyMode(s.mode);
   applyTheme(s.theme);
+  api.prepare();
   fillDevices([], s.device);
   $("go").disabled = false;
   poll();
@@ -207,8 +325,18 @@ function toggleAdvanced(open) {
   $("advanced-toggle").setAttribute("aria-expanded", String(on));
 }
 
-document.querySelectorAll(".segment button").forEach((b) =>
+document.querySelectorAll("#theme button").forEach((b) =>
   b.addEventListener("click", () => { applyTheme(b.dataset.theme); saveSoon(); }));
+document.querySelectorAll("#mode button").forEach((b) =>
+  b.addEventListener("click", () => switchMode(b.dataset.mode)));
+$("pair-confirm").addEventListener("click", confirmPairing);
+$("pair-cancel").addEventListener("click", cancelPairing);
+$("pair-code").addEventListener("keydown", (e) => {
+  if (e.key !== "Enter") return;
+  e.preventDefault();  // not the dialog's Save
+  confirmPairing();
+});
+$("speaker-dialog").addEventListener("close", cancelPairing);
 ["addresses", "cf-id", "cf-secret"].forEach((id) => $(id).addEventListener("input", saveSoon));
 $("device").addEventListener("change", saveSoon);
 $("advanced-toggle").addEventListener("click", () => toggleAdvanced());

@@ -34,7 +34,7 @@ from http import HTTPStatus
 from urllib.parse import parse_qs, urlsplit
 
 import pyatv
-from pyatv.const import Protocol
+from pyatv.const import PairingRequirement, Protocol
 from websockets.asyncio.server import serve
 
 import live_pcm
@@ -236,12 +236,21 @@ class Relay:
         devices = await self.scan(force="refresh" in query)
         body = json.dumps([
             {"name": d.name, "address": str(d.address), "id": d.identifier,
-             "model": d.device_info.raw_model or ""}
+             "model": d.device_info.raw_model or "", "pairing": self._pairing_state(d)}
             for d in sorted(devices, key=lambda d: d.name.lower())
         ])
         response = connection.respond(HTTPStatus.OK, body)
         response.headers["Content-Type"] = "application/json"
         return response
+
+    def _pairing_state(self, conf):
+        """"needed" (shows a code, not paired yet), "paired", "unsupported" or "none"."""
+        wanted = conf.get_service(Protocol.RAOP).pairing
+        if wanted in (PairingRequirement.Unsupported, PairingRequirement.Disabled):
+            return "unsupported"
+        if conf.identifier in self.credentials:
+            return "paired"
+        return "needed" if wanted == PairingRequirement.Mandatory else "none"
 
     def _claim(self, client, name, conf):
         """Make this client the one playing on a speaker. The previous player is cut off first."""
@@ -411,6 +420,23 @@ async def list_devices():
         print(f"{d.name}\t{d.address}\t{d.device_info.raw_model or ''}\t{d.identifier}")
 
 
+async def run(relay, host, port, listening=None):
+    """Serve until cancelled. listening(port) is told the port actually in use."""
+    asyncio.get_running_loop().set_exception_handler(quiet_unreachable)
+    background = [asyncio.create_task(relay.janitor()), asyncio.create_task(relay.refresher())]
+    try:
+        async with serve(relay.handler, host, port, max_size=2**20, close_timeout=2,
+                         process_request=relay.process_request) as server:
+            used = server.sockets[0].getsockname()[1]
+            log.info("Listening on %s:%d", host, used)
+            if listening:
+                listening(used)
+            await asyncio.Future()
+    finally:
+        for task in background:
+            task.cancel()
+
+
 async def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--target", action="append", default=[],
@@ -444,11 +470,7 @@ async def main():
     live_pcm.enable(args.latency_ms, args.buffer_ms, args.prebuffer_ms)
     relay = Relay(args.target, args.token, args.volume, load_credentials(args.credentials), args.udp_ports)
     await relay.scan()
-    background = [asyncio.create_task(relay.janitor()), asyncio.create_task(relay.refresher())]
-    async with serve(relay.handler, args.host, args.port, max_size=2**20, close_timeout=2,
-                     process_request=relay.process_request):
-        log.info("Listening on %s:%d", args.host, args.port)
-        await asyncio.Future()
+    await run(relay, args.host, args.port)
 
 
 if __name__ == "__main__":
