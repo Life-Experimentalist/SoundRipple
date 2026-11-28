@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AudioBridge</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div>
+    <h1>AudioBridge</h1>
+    <p class="sub">PC sound to AirPlay speakers <span class="badge plain" id="version"></span></p>
+  </div>
+  <div class="segment" role="group" aria-label="Colour theme" title="Colour theme">
+    <button type="button" data-theme="system" aria-pressed="true">System</button>
+    <button type="button" data-theme="light" aria-pressed="false">Light</button>
+    <button type="button" data-theme="dark" aria-pressed="false">Dark</button>
+  </div>
+</header>
+
+<main id="form">
+  <section class="card">
+    <h2>Relay</h2>
+    <label class="sr" for="addresses">Relay addresses</label>
+    <textarea id="addresses" spellcheck="false" placeholder="ws://host:port/?token=..."></textarea>
+    <p class="help">One ws:// or wss:// address per line. Private routes first: your home address, then your own Tailscale or WARP.</p>
+
+    <div class="advanced" id="advanced">
+      <button type="button" id="advanced-toggle" aria-expanded="false">
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M4.5 2.5 8 6 4.5 9.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Advanced
+      </button>
+      <div class="body">
+        <label class="field" for="cf-id">Cloudflare Access client id</label>
+        <input type="text" id="cf-id" autocomplete="off" spellcheck="false">
+        <label class="field" for="cf-secret">Cloudflare Access client secret</label>
+        <input type="password" id="cf-secret" autocomplete="off" spellcheck="false">
+        <p class="help">Only needed when the relay sits behind Cloudflare Access. Both are sent with every address.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Audio source</h2>
+    <label class="sr" for="device">Audio source</label>
+    <select id="device"></select>
+    <p class="help">The first entry follows whichever output Windows is using. Windows volume does not change the speaker volume, because the sound is captured before the volume control. Use the speakers' own volume.</p>
+    <p class="help error" id="device-error" hidden></p>
+  </section>
+
+  <section class="card">
+    <h2>Speakers</h2>
+    <div class="row">
+      <div class="speakers-value" id="speakers-value"></div>
+      <button type="button" class="btn" id="choose">Choose speakers</button>
+    </div>
+    <p class="help" id="speakers-help">Relay default means the speakers the relay was started with. Press Choose to pick others from the ones the relay can see.</p>
+    <p class="help" id="speakers-note" hidden></p>
+  </section>
+</main>
+
+<footer>
+  <button type="button" class="btn primary" id="go" disabled>Start casting</button>
+  <div class="status" id="status"><span class="dot" id="dot"></span><span id="status-text">Starting</span></div>
+  <div class="meter" aria-hidden="true"><div id="meter"></div></div>
+</footer>
+
+<dialog id="speaker-dialog">
+  <form method="dialog" id="speaker-form">
+    <h2>Choose speakers</h2>
+    <p class="help">Tick any number. Audio plays on all of them.</p>
+    <div class="speaker-list" id="speaker-list"></div>
+    <div class="dialog-actions">
+      <button type="button" class="btn ghost" id="speaker-default">Relay default</button>
+      <span class="spacer"></span>
+      <button type="button" class="btn" id="speaker-cancel">Cancel</button>
+      <button type="submit" class="btn primary" id="speaker-save">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>
