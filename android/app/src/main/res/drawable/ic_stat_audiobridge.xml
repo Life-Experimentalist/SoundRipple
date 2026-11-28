@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status bar icon: the app mark without its tile, cropped to fill 24dp with a 1dp
+     margin. Stroke and dot are heavier than in the launcher icon to read at this size. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="66" android:viewportHeight="66">
+    <group android:translateX="-20.25" android:translateY="-23.75">
+        <path
+            android:pathData="M26,62 C29,54 33,54 36,62 S43,70 46,62 C50,40 74,40 78,62"
+            android:strokeWidth="6" android:strokeColor="#FFFFFF"
+            android:strokeLineCap="round" android:strokeLineJoin="round" />
+        <path
+            android:pathData="M72.5,62 a5.5,5.5 0 1,0 11,0 a5.5,5.5 0 1,0 -11,0"
+            android:fillColor="#FFFFFF" />
+    </group>
+</vector>

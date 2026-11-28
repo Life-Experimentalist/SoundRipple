@@ -53,6 +53,31 @@ async def notices(ws):
             return found
 
 
+async def test_notice_without_audio():
+    """Apps stop sending during silence, so the relay has to report changes by itself."""
+    events.clear()
+    relay = r.Relay([], "tok")
+    relay.devices = [dev("A")]
+    relay.scanned_at = time.monotonic() + 1e9
+    relay.IDLE_S = 1.0
+    janitor = asyncio.create_task(relay.janitor())
+    async with serve(relay.handler, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        url = f"ws://127.0.0.1:{port}/?token=tok&target=A"
+        phone = await connect(url)
+        await phone.send(loud()); await asyncio.sleep(0.05)
+        laptop = await connect(url)
+        await laptop.send(loud()); await asyncio.sleep(0.05)
+        await phone.send(loud()); await asyncio.sleep(0.05)
+        got = await notices(phone)
+        assert got == [{"type": "speakers", "taken": ["A"], "unreachable": []}], got
+        await asyncio.sleep(2.2)  # neither client sends anything now
+        got = await notices(phone)
+        assert got == [{"type": "speakers", "taken": [], "unreachable": []}], got
+        await phone.close(); await laptop.close()
+    janitor.cancel()
+
+
 async def test_dead_speaker():
     events.clear()
     failing.add("A")
@@ -154,6 +179,7 @@ async def main():
         await phone.close(); await asyncio.sleep(0.3)
         assert not relay.slots, relay.slots
         await laptop.close()
+    await test_notice_without_audio()
     await test_dead_speaker()
     await test_scan_miss()
     print("ok")

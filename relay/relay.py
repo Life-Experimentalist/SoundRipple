@@ -51,6 +51,8 @@ class Client:
         self.websocket = websocket
         self.label = label
         self.last_audible = float("-inf")  # loop time of the last non-silent audio
+        self.targets = []                  # (name, config) pairs this client plays to
+        self.told = ([], [])               # the speaker status last sent to it
 
 
 class Slot:
@@ -77,6 +79,7 @@ class Relay:
         self.default_targets = default_targets
         self.token = token
         self.slots = {}      # device id -> Slot
+        self.clients = set()
         self.closing = {}    # device id -> task of a released session that may still be closing
         self.retry_at = {}   # device id -> loop time before which a failed speaker is left alone
         self.failed = set()  # device ids whose last session failed and has not recovered
@@ -216,6 +219,18 @@ class Relay:
         unreachable = [n for n, c in targets if c.identifier in self.failed and n not in taken]
         return taken, unreachable
 
+    async def _tell(self, client):
+        """Send the client its speaker status if that changed."""
+        status = self._status(client, client.targets)
+        if status == client.told:
+            return
+        client.told = status
+        message = json.dumps({"type": "speakers", "taken": status[0], "unreachable": status[1]})
+        try:
+            await asyncio.wait_for(client.websocket.send(message), timeout=1)
+        except Exception as ex:  # a closing or stuck client must not hold up the rest
+            log.info("Could not send status to %s: %s", client.label, ex)
+
     async def janitor(self):
         """Free speakers whose player has been silent for a while, so another client can have them."""
         while True:
@@ -227,6 +242,9 @@ class Relay:
                 elif now - slot.owner.last_audible > self.IDLE_S:
                     log.info("%s idle, freeing speaker", slot.owner.label)
                     self._release(ident)
+            # Clients stop sending during silence, so changes are reported from here too.
+            for client in list(self.clients):
+                await self._tell(client)
 
     async def refresher(self):
         """Discovery misses speakers now and then, so keep looking while idle too."""
@@ -252,8 +270,9 @@ class Relay:
             return
 
         client = Client(websocket, label)
+        client.targets = targets
+        self.clients.add(client)
         loop = asyncio.get_running_loop()
-        told = ([], [])
         total = 0
         peak = 0
         last = loop.time()
@@ -292,10 +311,7 @@ class Relay:
                     slot = self.slots.get(conf.identifier)
                     if slot is not None and slot.owner is client:
                         slot.reader.feed_data(message)
-                status = self._status(client, targets)
-                if status != told:
-                    told = status
-                    await websocket.send(json.dumps({"type": "speakers", "taken": status[0], "unreachable": status[1]}))
+                await self._tell(client)
                 if now - last >= 2:
                     log.info("%s: %d bytes so far, peak level %d%% over last 2s",
                              label, total, peak * 100 // 32768)
@@ -304,6 +320,7 @@ class Relay:
         except Exception as ex:  # connection dropped
             log.info("Client error: %s", ex)
         finally:
+            self.clients.discard(client)
             if dump:
                 dump.close()
             tasks = [t for t in (self._release(conf.identifier) for _, conf in targets
