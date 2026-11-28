@@ -16,6 +16,10 @@ RETRY_DELAY = 2      # seconds before reopening after a failure
 RECHECK_AFTER = 5    # while idle on the default output, look for a new default this often
 IDLE_AFTER = 3       # no sound for this long counts as idle
 
+# PortAudio crashes the app when two threads are in its setup or shutdown at once, and
+# the window asks for the device list on a new thread each time.
+_PORTAUDIO = threading.Lock()
+
 
 def _default_loopback(p):
     wasapi = p.get_host_api_info_by_type(pyaudio.paWASAPI)
@@ -37,11 +41,12 @@ def _named_loopback(p, name):
 
 def list_devices():
     """Names of the loopback devices, one per output the PC can play on."""
-    p = pyaudio.PyAudio()
-    try:
-        return [d["name"] for d in p.get_loopback_device_info_generator()]
-    finally:
-        p.terminate()
+    with _PORTAUDIO:
+        p = pyaudio.PyAudio()
+        try:
+            return [d["name"] for d in p.get_loopback_device_info_generator()]
+        finally:
+            p.terminate()
 
 
 class Capture:
@@ -82,10 +87,12 @@ class Capture:
             self._stop.wait(delay)
 
     def _capture_once(self):
-        p = pyaudio.PyAudio()  # a new instance sees the current default output
+        with _PORTAUDIO:
+            p = pyaudio.PyAudio()  # a new instance sees the current default output
         stream = None
         try:
-            dev = _named_loopback(p, self.device) if self.device else _default_loopback(p)
+            with _PORTAUDIO:
+                dev = _named_loopback(p, self.device) if self.device else _default_loopback(p)
             rate = int(dev["defaultSampleRate"])
             channels = max(1, int(dev["maxInputChannels"]))
             resampler = soxr.ResampleStream(rate, TARGET_RATE, 2, dtype="int16") if rate != TARGET_RATE else None
@@ -103,9 +110,10 @@ class Capture:
                 self._feed(np.ascontiguousarray(a).tobytes())
                 return (None, pyaudio.paContinue)
 
-            stream = p.open(format=pyaudio.paInt16, channels=channels, rate=rate, input=True,
-                            input_device_index=dev["index"], frames_per_buffer=rate // 50,
-                            stream_callback=on_audio)
+            with _PORTAUDIO:
+                stream = p.open(format=pyaudio.paInt16, channels=channels, rate=rate, input=True,
+                                input_device_index=dev["index"], frames_per_buffer=rate // 50,
+                                stream_callback=on_audio)
             self.error = ""
             opened = self._last_sound = time.monotonic()
             while not self._stop.wait(0.5):
@@ -116,10 +124,11 @@ class Capture:
                         and now - self._last_sound > IDLE_AFTER):
                     return  # idle: reopen to pick up a changed default output
         finally:
-            if stream is not None:
-                try:
-                    stream.stop_stream()
-                    stream.close()
-                except Exception:
-                    pass
-            p.terminate()
+            with _PORTAUDIO:
+                if stream is not None:
+                    try:
+                        stream.stop_stream()
+                        stream.close()
+                    except Exception:
+                        pass
+                p.terminate()
