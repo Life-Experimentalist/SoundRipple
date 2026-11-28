@@ -203,6 +203,28 @@ async def test_dead_speaker():
         await phone.close(); await asyncio.sleep(0.2)
 
 
+async def test_unreachable_mark_ends_with_its_users():
+    """A failure must not greet the next app that connects."""
+    events.clear()
+    failing.add("A")
+    relay = r.Relay([], "tok")
+    relay.devices = [dev("A")]
+    relay.scanned_at = time.monotonic() + 1e9
+    async with serve(relay.handler, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        url = f"ws://127.0.0.1:{port}/?token=tok&target=A"
+        phone = await connect(url)
+        laptop = await connect(url)
+        for _ in range(4):
+            await phone.send(loud()); await asyncio.sleep(0.05)
+        assert relay.failed == {"a"}, relay.failed
+        await phone.close(); await asyncio.sleep(0.2)
+        assert relay.failed == {"a"}, "the laptop still uses it"
+        await laptop.close(); await asyncio.sleep(0.2)
+        assert relay.failed == set(), relay.failed
+    failing.clear()
+
+
 def receiver(name, address=None):
     return types.SimpleNamespace(name=name, identifier=name.lower(), all_identifiers=[name.lower()],
                                  address=address or "10.0.0.%d" % ord(name), get_service=lambda protocol: 1)
@@ -350,6 +372,7 @@ async def main():
         await laptop.close()
     await test_notice_without_audio()
     await test_dead_speaker()
+    await test_unreachable_mark_ends_with_its_users()
     await test_scan_miss()
     await test_asks_missed_speakers_directly()
     test_quiet_unreachable()

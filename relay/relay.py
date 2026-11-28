@@ -388,6 +388,9 @@ class Relay:
             tasks = [t for t in (self._release(conf.identifier) for _, conf in targets
                                  if getattr(self.slots.get(conf.identifier), "owner", None) is client) if t]
             await asyncio.gather(*tasks)
+            # With nobody left using a speaker, an old failure must not greet the next app.
+            in_use = {conf.identifier for other in self.clients for _, conf in other.targets}
+            self.failed -= {conf.identifier for _, conf in targets} - in_use
             log.info("Client disconnected: %s", label)
 
 
