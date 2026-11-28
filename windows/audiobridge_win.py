@@ -55,7 +55,7 @@ def main():
         background_color=DARK_BACKGROUND if dark else LIGHT_BACKGROUND)
     window.events.closing += api.shutdown
     try:
-        webview.start()
+        webview.start(icon=os.path.join(ui_folder(), "icon.ico"))  # the built exe has it too
     except Exception as exc:
         ctypes.windll.user32.MessageBoxW(
             None, f"AudioBridge could not open its window.\n\nIt needs the Microsoft Edge WebView2 "
