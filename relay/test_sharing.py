@@ -130,6 +130,18 @@ async def test_live_source_reports_open():
     await plain.close()
 
 
+async def test_idle_source_does_not_lag():
+    """With nothing coming in, silence must be handed out at once. pyatv does the pacing, so any
+    wait longer than a packet (8 ms) makes a held session fall behind real time."""
+    source = await r.live_pcm._open_live_source(asyncio.StreamReader(), 44100, 2, 2)
+    start = time.monotonic()
+    for _ in range(50):
+        assert await source.readframes(352) == bytes(352 * 4)
+    took = time.monotonic() - start
+    assert took < 0.2, f"50 silent packets (0.4 s of sound) took {took:.2f} s"
+    await source.close()
+
+
 def test_parse_udp_ports():
     assert r.parse_udp_ports("6600-6619") == (6600, 6619)
     for bad in ("6600", "6600-6600", "6619-6600", "0-9", "65535-65536", "a-b"):
@@ -379,6 +391,7 @@ async def main():
     await test_reachable_only_after_speaker_accepts()
     await test_udp_ports()
     await test_live_source_reports_open()
+    await test_idle_source_does_not_lag()
     test_parse_udp_ports()
     print("ok")
 

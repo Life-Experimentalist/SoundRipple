@@ -80,12 +80,16 @@ class LivePcmSource(AudioSource):
             log.info("Source: %d reads, %d under-runs, %d bytes dropped, buffer %d bytes",
                      self._reads, self._underruns, self._dropped, len(self._buf))
             self._last_log = now
-        if len(self._buf) < need and not self._eof:
+        if self._primed and len(self._buf) < need and not self._eof:
+            # Ride out network jitter, only while playing. pyatv does the pacing, so with
+            # nothing coming in a wait here would make a held session fall behind.
             self._data.clear()
             try:
                 await asyncio.wait_for(self._data.wait(), timeout=0.02)
             except asyncio.TimeoutError:
                 pass
+        else:
+            await asyncio.sleep(0)  # let the pump run even when pyatv is catching up
         if not self._primed:
             # Hold back until a cushion is built so network jitter does not cause gaps.
             if len(self._buf) >= self._prebuffer or self._eof:
