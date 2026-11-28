@@ -3,8 +3,10 @@
 Protocol: the client opens ws://host:PORT/?token=SECRET and sends binary
 frames of raw 16 bit little endian PCM, 44100 Hz, 2 channels. Any number of
 clients can stay connected. A speaker belongs to whichever client most recently
-started playing sound on it; a client that stays silent for a few seconds, or
-disconnects, gives its speakers back (the AirPlay session ends, freeing them
+started playing sound on it. A client that has been silent for a few seconds can
+lose it to another client at once, but the AirPlay session stays open through
+the pause, so playing again is not delayed by setting up a new one. It ends when
+the client disconnects, or after five minutes without sound (freeing the speaker
 for other uses). Clients using different speakers do not affect each other.
 
 When it changes, the relay tells each client, as a JSON text frame, which of its
@@ -85,7 +87,8 @@ class Slot:
 class Relay:
     SCAN_MAX_AGE = 20      # seconds a scan result is reused
     SILENCE_LEVEL = 50     # peak below this (of 32768) counts as silence
-    IDLE_S = 4.0           # silent this long and a client gives up its speakers
+    IDLE_S = 4.0           # silent this long and another client can have the speaker
+    HOLD_S = 300           # silent this long and the AirPlay session ends if nobody took it
     RECLAIM_GAP_S = 1.0    # silent this long and playing again counts as a fresh start
     RETRY_S = 5.0          # wait after a failed AirPlay session before trying that speaker again
     KEEP_S = 600           # a speaker no scan finds stays known this long
@@ -274,17 +277,26 @@ class Relay:
 
     def _reap(self, identifier):
         """Drop a session that ended by itself. Takeover and release remove their
-        slot first, so a finished task still listed here means the speaker failed."""
+        slot first, so a finished task still listed here ended without the relay
+        asking. While its player was playing, that means the speaker failed."""
         slot = self.slots.get(identifier)
-        if slot is not None and slot.task.done():
-            del self.slots[identifier]
-            self.failed.add(identifier)
-            self.retry_at[identifier] = asyncio.get_running_loop().time() + self.RETRY_S
-            log.warning("Session on %s ended unexpectedly, retrying in %.0f s", identifier, self.RETRY_S)
+        if slot is None or not slot.task.done():
+            return
+        del self.slots[identifier]
+        now = asyncio.get_running_loop().time()
+        if now - slot.owner.last_audible > self.IDLE_S:
+            # Held through a pause, so something else may simply have taken the speaker.
+            log.info("Session on %s ended during a pause", identifier)
+            return
+        self.failed.add(identifier)
+        self.retry_at[identifier] = now + self.RETRY_S
+        log.warning("Session on %s ended unexpectedly, retrying in %.0f s", identifier, self.RETRY_S)
 
     def _status(self, client, targets):
+        now = asyncio.get_running_loop().time()
         taken = [n for n, c in targets
-                 if c.identifier in self.slots and self.slots[c.identifier].owner is not client]
+                 if c.identifier in self.slots and self.slots[c.identifier].owner is not client
+                 and now - self.slots[c.identifier].owner.last_audible <= self.IDLE_S]
         unreachable = [n for n, c in targets if c.identifier in self.failed and n not in taken]
         return taken, unreachable
 
@@ -301,14 +313,14 @@ class Relay:
             log.info("Could not send status to %s: %s", client.label, ex)
 
     async def janitor(self):
-        """Free speakers whose player has been silent for a while, so another client can have them."""
+        """End sessions nobody has played on for a long time, and report changes."""
         while True:
             await asyncio.sleep(1)
             now = asyncio.get_running_loop().time()
             for ident, slot in list(self.slots.items()):
                 if slot.task.done():
                     self._reap(ident)
-                elif now - slot.owner.last_audible > self.IDLE_S:
+                elif now - slot.owner.last_audible > self.HOLD_S:
                     log.info("%s idle, freeing speaker", slot.owner.label)
                     self._release(ident)
             # Clients stop sending during silence, so changes are reported from here too.

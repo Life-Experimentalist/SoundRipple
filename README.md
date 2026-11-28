@@ -70,7 +70,7 @@ Put the address on your home network first. At home it answers straight away. Aw
 
 The Speakers button asks the relay which AirPlay receivers it sees and lets you tick any number. With none ticked the relay's own `--target` speakers play.
 
-Several phones and PCs can be connected to one relay at once. A speaker plays for whichever device most recently started playing sound on it. A device that stays silent for a few seconds hands its speakers back, and devices using different speakers never affect each other. A device that was already playing when another one took over waits until the speaker is free, then takes it again. The app says so while this lasts, and also when the relay cannot reach a speaker and is retrying.
+Several phones and PCs can be connected to one relay at once. A speaker plays for whichever device most recently started playing sound on it. A speaker stays connected through a pause, so playing again starts without a new connection. After a few seconds of silence another device can take it straight away, and if nobody plays for five minutes the relay lets it go. Devices using different speakers never affect each other. A device that was already playing when another one took over waits until the speaker is free, then takes it again. The app says so while this lasts, and also when the relay cannot reach a speaker and is retrying.
 
 AirPlay discovery sometimes misses a speaker for a moment. The relay scans again before giving up and remembers speakers it saw in the last 10 minutes.
 

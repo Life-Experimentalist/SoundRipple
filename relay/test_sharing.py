@@ -187,6 +187,64 @@ async def test_notice_without_audio():
     janitor.cancel()
 
 
+async def test_pause_keeps_the_session():
+    """A pause must not end the AirPlay session: a new one drops the first seconds of sound."""
+    events.clear()
+    relay = r.Relay([], "tok")
+    relay.devices = [dev("A")]
+    relay.scanned_at = time.monotonic() + 1e9
+    relay.IDLE_S = 0.5
+    relay.HOLD_S = 3.5
+    janitor = asyncio.create_task(relay.janitor())
+    async with serve(relay.handler, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        url = f"ws://127.0.0.1:{port}/?token=tok&target=A"
+        phone = await connect(url)
+        await phone.send(loud()); await asyncio.sleep(1.8)  # longer than IDLE_S, shorter than HOLD_S
+        assert "a" in relay.slots and events == [("start", "A")], (events, relay.slots)
+        phone_client = relay.slots["a"].owner
+        # a second app that plays nothing is not told the speaker is in use
+        laptop = await connect(url)
+        await laptop.send(quiet()); await asyncio.sleep(0.05)
+        assert await notices(laptop) == []
+        # playing again uses the same session
+        await phone.send(loud()); await asyncio.sleep(0.8)
+        assert events == [("start", "A")], events
+        # but it can be taken at once, and only then is the phone told
+        await laptop.send(loud()); await asyncio.sleep(0.05)
+        assert relay.slots["a"].owner is not phone_client
+        await phone.send(quiet()); await asyncio.sleep(0.05)
+        got = await notices(phone)
+        assert got == [{"type": "speakers", "taken": ["A"], "unreachable": []}], got
+        # nobody playing for longer than the hold time frees the speaker
+        await asyncio.sleep(5)
+        assert not relay.slots, relay.slots
+        await phone.close(); await laptop.close()
+    janitor.cancel()
+
+
+async def test_held_session_ending_is_not_a_failure():
+    """Something else may take a speaker during a pause. That is not an unreachable speaker."""
+    events.clear()
+    relay = r.Relay([], "tok")
+    relay.devices = [dev("A")]
+    relay.scanned_at = time.monotonic() + 1e9
+    relay.IDLE_S = 0.5
+    janitor = asyncio.create_task(relay.janitor())
+    async with serve(relay.handler, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        phone = await connect(f"ws://127.0.0.1:{port}/?token=tok&target=A")
+        await phone.send(loud()); await asyncio.sleep(0.8)
+        relay.slots["a"].reader.feed_eof()  # the session ends without the relay releasing it
+        await asyncio.sleep(1.2)
+        assert not relay.slots and relay.failed == set() and relay.retry_at == {}, (relay.failed, relay.retry_at)
+        assert await notices(phone) == []
+        await phone.send(loud()); await asyncio.sleep(0.05)
+        assert events == [("start", "A"), ("stop", "A"), ("start", "A")], ("no wait before reconnecting", events)
+        await phone.close()
+    janitor.cancel()
+
+
 async def test_dead_speaker():
     events.clear()
     failing.add("A")
@@ -383,6 +441,8 @@ async def main():
         assert not relay.slots, relay.slots
         await laptop.close()
     await test_notice_without_audio()
+    await test_pause_keeps_the_session()
+    await test_held_session_ending_is_not_a_failure()
     await test_dead_speaker()
     await test_unreachable_mark_ends_with_its_users()
     await test_scan_miss()
