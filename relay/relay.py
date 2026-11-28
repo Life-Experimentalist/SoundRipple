@@ -248,8 +248,10 @@ class Relay:
 
     async def refresher(self):
         """Discovery misses speakers now and then, so keep looking while idle too."""
+        warm_up = self.RESCANS  # quick scans first, so the speaker list is full soon after a start
         while True:
-            await asyncio.sleep(self.REFRESH_S)
+            await asyncio.sleep(0 if warm_up > 0 else self.REFRESH_S)
+            warm_up -= 1
             try:
                 await self.scan(force=True)
             except Exception:
