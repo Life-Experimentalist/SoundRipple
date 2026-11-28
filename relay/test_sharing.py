@@ -1,5 +1,6 @@
 """Two clients sharing speakers: runs the real relay handler with a fake AirPlay layer."""
 import asyncio
+import errno
 import json
 import struct
 import types
@@ -202,16 +203,18 @@ async def test_dead_speaker():
         await phone.close(); await asyncio.sleep(0.2)
 
 
-def receiver(name):
-    return types.SimpleNamespace(name=name, identifier=name.lower(), all_identifiers=[name.lower()], address="1.1.1.1",
-                                 get_service=lambda protocol: 1)
+def receiver(name, address=None):
+    return types.SimpleNamespace(name=name, identifier=name.lower(), all_identifiers=[name.lower()],
+                                 address=address or "10.0.0.%d" % ord(name), get_service=lambda protocol: 1)
 
 
 async def test_scan_miss():
     """One scan that misses a speaker must not make it unknown."""
     answers = [[receiver("A"), receiver("B")], [receiver("B")], [receiver("B")]]
 
-    async def fake_scan(loop, timeout):
+    async def fake_scan(loop, timeout, hosts=None):
+        if hosts:
+            return []  # nothing answers when asked directly
         return answers.pop(0)
 
     real, r.pyatv.scan = r.pyatv.scan, fake_scan
@@ -230,6 +233,76 @@ async def test_scan_miss():
         assert not answers, answers
     finally:
         r.pyatv.scan = real
+
+
+async def test_asks_missed_speakers_directly():
+    """Network-wide discovery often misses a speaker that answers when asked at its own address."""
+    a, b = receiver("A"), receiver("B")
+    multicast = [a, b]
+    reachable = {a.address: a, b.address: b}  # who answers when asked at an address
+    asked = []
+    broken = []  # holds an error for the direct question to raise
+
+    async def fake_scan(loop, timeout, hosts=None):
+        if hosts is None:
+            return list(multicast)
+        assert hosts, "an empty list would make pyatv run a second network-wide scan"
+        asked.append(hosts)
+        if broken:
+            raise broken[0]
+        return [reachable[h] for h in hosts if h in reachable]
+
+    def age(seconds):
+        relay.seen = {i: (d, at - seconds) for i, (d, at) in relay.seen.items()}
+
+    def known():
+        return sorted(d.name for d in relay.devices)
+
+    real, r.pyatv.scan = r.pyatv.scan, fake_scan
+    try:
+        relay = r.Relay([], "tok")
+        await relay.scan(force=True)  # first scan: nothing known yet, so nobody to ask
+        assert known() == ["A", "B"] and asked == [], (known(), asked)
+        await relay.scan(force=True)  # nothing missed
+        assert asked == [], asked
+
+        multicast[:] = [b]
+        for _ in range(3):  # far longer than KEEP_S without A in the network-wide scan
+            age(relay.KEEP_S * 0.6)
+            await relay.scan(force=True)
+        assert known() == ["A", "B"], known()
+        assert asked == [[a.address]] * 3, ("only the missed speaker is asked", asked)
+
+        broken.append(OSError("no route"))  # the direct question failing keeps the other results
+        await relay.scan(force=True)
+        assert known() == ["A", "B"], known()
+        broken.clear()
+
+        del reachable[a.address]  # A really gone: expires, and its address is dropped
+        age(relay.KEEP_S + 1)
+        asked.clear()
+        await relay.scan(force=True)
+        assert known() == ["B"] and asked == [] and "a" not in relay.seen, (known(), asked, relay.seen)
+
+        moved = receiver("B", "10.0.0.200")  # a new address replaces the old one
+        multicast[:] = [moved]
+        await relay.scan(force=True)
+        assert [str(d.address) for d in relay.devices] == ["10.0.0.200"], relay.devices
+    finally:
+        r.pyatv.scan = real
+
+
+def test_quiet_unreachable():
+    """Only pyatv's leftover 'host unreachable' error is hidden."""
+    passed = []
+    loop = types.SimpleNamespace(default_exception_handler=passed.append)
+    r.quiet_unreachable(loop, {"exception": OSError(errno.EHOSTUNREACH, "no route")})
+    r.quiet_unreachable(loop, {"exception": OSError(errno.EHOSTDOWN, "down")})
+    assert passed == [], passed
+    others = [{"exception": OSError(errno.ECONNREFUSED, "refused")}, {"exception": ValueError()}, {"message": "x"}]
+    for context in others:
+        r.quiet_unreachable(loop, context)
+    assert passed == others, passed
 
 
 async def main():
@@ -278,6 +351,8 @@ async def main():
     await test_notice_without_audio()
     await test_dead_speaker()
     await test_scan_miss()
+    await test_asks_missed_speakers_directly()
+    test_quiet_unreachable()
     await test_reachable_only_after_speaker_accepts()
     await test_udp_ports()
     await test_live_source_reports_open()

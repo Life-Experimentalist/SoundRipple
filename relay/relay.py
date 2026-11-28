@@ -23,6 +23,7 @@ Run:  python relay.py --target "Entertainment Room" --token SECRET
 """
 import argparse
 import asyncio
+import errno
 import hmac
 import json
 import logging
@@ -44,6 +45,15 @@ log = logging.getLogger("relay")
 def _speakers(found):
     """Keep AirPlay audio receivers (HomePods, Apple TVs, AirPlay speakers)."""
     return [d for d in found if d.get_service(Protocol.RAOP) is not None]
+
+
+def quiet_unreachable(loop, context):
+    """pyatv leaves an unhandled error behind when a speaker asked by address has left
+    the network. Hide only that one; everything else is reported as usual."""
+    ex = context.get("exception")
+    if isinstance(ex, OSError) and ex.errno in (errno.EHOSTUNREACH, errno.EHOSTDOWN):
+        return
+    loop.default_exception_handler(context)
 
 
 def parse_udp_ports(text):
@@ -78,7 +88,8 @@ class Relay:
     IDLE_S = 4.0           # silent this long and a client gives up its speakers
     RECLAIM_GAP_S = 1.0    # silent this long and playing again counts as a fresh start
     RETRY_S = 5.0          # wait after a failed AirPlay session before trying that speaker again
-    KEEP_S = 600           # a speaker one scan misses stays known this long
+    KEEP_S = 600           # a speaker no scan finds stays known this long
+    ASK_S = 2              # wait for a missed speaker to answer when asked at its own address
     REFRESH_S = 90         # background rescan interval, keeps the known speakers current
     RESCANS = 4            # scans tried before a requested speaker counts as not found
 
@@ -106,18 +117,37 @@ class Relay:
                 return self.devices
             loop = asyncio.get_running_loop()
             found = _speakers(await pyatv.scan(loop, timeout=5))
+            asked = await self._ask_missed(loop, found)
+            found += asked
             now = time.monotonic()
             for d in found:
                 saved = self.credentials.get(d.identifier)
                 if saved:
                     d.set_credentials(Protocol.RAOP, saved["credentials"])
                 self.seen[d.identifier] = (d, now)
-            # mDNS scans sometimes miss a receiver that is still there.
-            self.devices = [d for d, at in self.seen.values() if at == now or now - at < self.KEEP_S]
+            # A receiver that is still there can go unanswered for a while.
+            self.seen = {i: (d, at) for i, (d, at) in self.seen.items() if at == now or now - at < self.KEEP_S}
+            self.devices = [d for d, _ in self.seen.values()]
             self.scanned_at = now
-            log.info("Found %d AirPlay receivers: %s", len(found),
+            log.info("Found %d AirPlay receivers (%d by asking directly): %s", len(found), len(asked),
                      ", ".join(d.name for d in found))
             return self.devices
+
+    async def _ask_missed(self, loop, found):
+        """Network-wide (multicast) discovery often misses a speaker that still answers
+        when asked at its own address, so ask the known ones it just missed."""
+        answered = {d.identifier for d in found}
+        now = time.monotonic()
+        hosts = sorted({str(d.address) for i, (d, at) in self.seen.items()
+                        if i not in answered and now - at < self.KEEP_S})
+        if not hosts:  # pyatv would treat an empty list as another network-wide scan
+            return []
+        try:
+            replies = _speakers(await pyatv.scan(loop, timeout=self.ASK_S, hosts=hosts))
+        except Exception:
+            log.exception("Asking %s directly failed", ", ".join(hosts))
+            return []
+        return [d for d in replies if d.identifier not in answered]
 
     def _match(self, wanted):
         """A device by name (any case), IP address or identifier."""
@@ -407,6 +437,7 @@ async def main():
         raise SystemExit("Set --token or AUDIOBRIDGE_TOKEN")
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    asyncio.get_running_loop().set_exception_handler(quiet_unreachable)
     live_pcm.enable(args.latency_ms, args.buffer_ms, args.prebuffer_ms)
     relay = Relay(args.target, args.token, args.volume, load_credentials(args.credentials), args.udp_ports)
     await relay.scan()
