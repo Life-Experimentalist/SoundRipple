@@ -7,6 +7,7 @@ session stays alive; when the sender disconnects (EOF) and the buffer is
 empty the stream ends cleanly.
 """
 import asyncio
+import contextvars
 import logging
 import sys
 import time
@@ -23,6 +24,16 @@ log = logging.getLogger("relay")
 MAX_BUFFER_SECONDS = 0.15
 # Audio to collect before playback starts, and again after any under-run.
 PREBUFFER_SECONDS = 0.08
+# Playout delay in ms for the AirPlay session run by the current task, when the client
+# asked for one. None keeps the delay given to enable().
+session_delay_ms = contextvars.ContextVar("session_delay_ms", default=None)
+
+
+def buffering_for(delay_ms):
+    """(most audio kept queued, audio collected before playing) in seconds for a client's
+    delay. 200 ms gives the tuned 0.15 and 0.08."""
+    prebuffer = min(max(delay_ms * 0.4, 40), 600)
+    return (prebuffer + 70) / 1000, prebuffer / 1000
 
 
 def _to_network_order(data):
@@ -43,7 +54,11 @@ class LivePcmSource(AudioSource):
         self._eof = False
         self._data = asyncio.Event()
         self._primed = False
-        self._prebuffer = int(sample_rate * channels * sample_size * PREBUFFER_SECONDS)
+        delay_ms = getattr(reader, "delay_ms", None)  # set by the relay when the client chose one
+        buffer_s, prebuffer_s = ((MAX_BUFFER_SECONDS, PREBUFFER_SECONDS) if delay_ms is None
+                                 else buffering_for(delay_ms))
+        self._limit = int(sample_rate * channels * sample_size * buffer_s) // 4 * 4
+        self._prebuffer = int(sample_rate * channels * sample_size * prebuffer_s)
         self._underruns = 0
         self._dropped = 0
         self._reads = 0
@@ -53,17 +68,16 @@ class LivePcmSource(AudioSource):
         self._pump_task = asyncio.ensure_future(self._pump())
 
     async def _pump(self):
-        limit = int(self._rate * self._channels * self._size * MAX_BUFFER_SECONDS) // 4 * 4
         try:
             while True:
                 chunk = await self._reader.read(16384)
                 if not chunk:
                     break
                 self._buf += chunk
-                if len(self._buf) > limit:
+                if len(self._buf) > self._limit:
                     # Drop the oldest audio to stay close to live.
-                    self._dropped += len(self._buf) - limit
-                    del self._buf[: len(self._buf) - limit]
+                    self._dropped += len(self._buf) - self._limit
+                    del self._buf[: len(self._buf) - self._limit]
                 self._data.set()
         finally:
             self._eof = True
@@ -159,7 +173,10 @@ def enable(latency_ms=None, buffer_ms=None, prebuffer_ms=None):
 
         def reset(self):
             original_reset(self)
-            self.latency = int(self.sample_rate * latency_ms / 1000)
-            log.info("Playout latency set to %d ms (%d frames)", latency_ms, self.latency)
+            wanted = session_delay_ms.get()
+            if wanted is None:
+                wanted = latency_ms
+            self.latency = int(self.sample_rate * wanted / 1000)
+            log.info("Playout latency set to %d ms (%d frames)", wanted, self.latency)
 
         StreamContext.reset = reset

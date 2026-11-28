@@ -94,6 +94,8 @@ Plain `ws://` is not encrypted. Over a VPN the VPN encrypts it. On your home net
 
 AirPlay receivers buffer on their own, so a floor of roughly a quarter of a second remains. The relay announces 200 ms, keeps at most 150 ms queued and waits for 80 ms of audio before starting. All three can be changed (`--latency-ms`, `--buffer-ms`, `--prebuffer-ms`).
 
+A client can also choose its own delay, from 100 to 2000 ms, with `&delay=N` in the address or the delay setting in an app that has one. If the sound stutters, raise it. The number is what the relay announces to the speaker; the relay's own queue grows with it (it waits for 0.4 times the delay, between 40 and 600 ms, and keeps at most 70 ms more than that), so at 200 you get the defaults above. A client's delay replaces the three relay options for that client only. Changing it while playing restarts the speaker connection, so expect a gap of a couple of seconds. Values under 200 have not been tried, and pyatv announces 250 ms as the least it supports.
+
 ## Limits
 
 - Several speakers play at once but are not sample-accurate with each other.

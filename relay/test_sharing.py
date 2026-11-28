@@ -397,6 +397,109 @@ def test_quiet_unreachable():
     assert passed == others, passed
 
 
+async def test_delay_is_per_session():
+    """Two sessions running at once keep their own delay, through the real _play and the
+    same StreamContext.reset that pyatv calls when a stream starts."""
+    from pyatv.protocols.raop.protocols import StreamContext
+
+    saved = StreamContext.reset, r.live_pcm.raop.open_source
+    r.live_pcm.enable(200)
+    go = asyncio.Event()
+
+    class Announcing(FakeAtv):
+        async def stream_file(self, reader, volume=None):
+            await go.wait()  # both sessions have set their delay before either announces it
+            context = StreamContext()
+            context.reset()
+            self.latency = context.latency
+
+    async def session(delay_ms):
+        relay = r.Relay([], "tok")
+        atv = Announcing()
+
+        async def connect_fake(conf):
+            return atv
+
+        relay._connect = connect_fake
+        reader = asyncio.StreamReader()
+        reader.delay_ms = delay_ms
+        await real_play(relay, reader, "A", dev("A"))
+        return atv.latency
+
+    try:
+        tasks = [asyncio.create_task(session(d)) for d in (500, 1500, None)]
+        await asyncio.sleep(0.05)
+        go.set()
+        got = await asyncio.gather(*tasks)
+        assert got == [22050, 66150, 8820], got  # None keeps enable()'s 200 ms
+        outside = StreamContext()
+        outside.reset()
+        assert outside.latency == 8820, outside.latency
+    finally:
+        StreamContext.reset, r.live_pcm.raop.open_source = saved
+
+
+async def test_delay_sets_the_buffering():
+    for delay_ms, queued, before_start in ((None, 0.15, 0.08), (200, 0.15, 0.08), (100, 0.11, 0.04),
+                                           (1000, 0.47, 0.4), (2000, 0.67, 0.6)):
+        reader = asyncio.StreamReader()
+        reader.delay_ms = delay_ms
+        source = await r.live_pcm._open_live_source(reader, 44100, 2, 2)
+        assert abs(source._limit - 176400 * queued) < 8, (delay_ms, source._limit)
+        assert abs(source._prebuffer - 176400 * before_start) < 8, (delay_ms, source._prebuffer)
+        await source.close()
+
+
+def test_parse_delay():
+    for text, want in (("500", 500), ("5", 100), ("999999", 2000), ("-3", 100),
+                       (None, None), ("", None), ("abc", None), ("1.5", None)):
+        assert r.query_delay(text) == want, (text, r.query_delay(text))
+    for message, want in (('{"type": "delay", "ms": 700}', 700), ('{"type": "delay", "ms": 1}', 100),
+                          ('{"type": "delay", "ms": 9000}', 2000), ('{"type": "delay", "ms": "700"}', None),
+                          ('{"type": "delay", "ms": true}', None), ('{"type": "delay", "ms": NaN}', None),
+                          ('{"type": "delay"}', None), ('{"type": "other", "ms": 700}', None),
+                          ("[1]", None), ("nonsense", None), ("[" * 100000, None)):
+        assert r.frame_delay(message) == want, (message[:40], r.frame_delay(message))
+
+
+async def test_changing_the_delay_restarts_the_session():
+    events.clear()
+    relay = r.Relay([], "tok")
+    relay.devices = [dev("A")]
+    relay.scanned_at = time.monotonic() + 1e9
+    relay.TAKEOVER_S = 0
+    async with serve(relay.handler, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        url = f"ws://127.0.0.1:{port}/?token=tok&target=A"
+        phone = await connect(url + "&delay=500")
+        await phone.send(loud()); await asyncio.sleep(0.05)
+        first = relay.slots["a"]
+        assert first.reader.delay_ms == 500, first.reader.delay_ms
+        # unchanged or unreadable values leave the session alone
+        for message in ('{"type": "delay", "ms": 500}', "nonsense", '{"type": "delay", "ms": "x"}'):
+            await phone.send(message)
+        await asyncio.sleep(0.1)
+        assert relay.slots["a"] is first and events == [("start", "A")], events
+        await phone.send('{"type": "delay", "ms": 900}'); await asyncio.sleep(0.1)
+        second = relay.slots["a"]
+        assert second is not first and second.owner is first.owner and second.reader.delay_ms == 900
+        assert events == [("start", "A"), ("stop", "A"), ("start", "A")], events
+        # a client that lost the speaker and is still playing must not get it from the restart
+        laptop = await connect(url)
+        await laptop.send(loud()); await asyncio.sleep(0.05)
+        owner = relay.slots["a"].owner
+        assert owner is not first.owner and relay.slots["a"].reader.delay_ms is None
+        await laptop.send('{"type": "delay", "ms": 300}')
+        for _ in range(3):
+            await phone.send(loud()); await asyncio.sleep(0.05)
+        assert relay.slots["a"].owner is owner and relay.slots["a"].reader.delay_ms == 300
+        # the one without the speaker only stores its new value
+        before = relay.slots["a"]
+        await phone.send('{"type": "delay", "ms": 400}'); await asyncio.sleep(0.05)
+        assert relay.slots["a"] is before and first.owner.delay_ms == 400
+        await phone.close(); await laptop.close(); await asyncio.sleep(0.2)
+
+
 async def main():
     r.Relay._play = fake_play
     relay = r.Relay([], "tok")
@@ -453,6 +556,10 @@ async def main():
     await test_live_source_reports_open()
     await test_idle_source_does_not_lag()
     test_parse_udp_ports()
+    await test_delay_is_per_session()
+    await test_delay_sets_the_buffering()
+    test_parse_delay()
+    await test_changing_the_delay_restarts_the_session()
     print("ok")
 
 

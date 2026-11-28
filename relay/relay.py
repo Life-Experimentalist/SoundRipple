@@ -17,7 +17,13 @@ Both lists empty means everything is back to normal.
 
 The client may add one or more &target=NAME parameters (a device name, IP
 address or id) to choose which AirPlay receivers play; with none, the relay's
-own --target defaults are used. GET /devices?token=SECRET returns the
+own --target defaults are used.
+
+&delay=N sets that client's playout delay in ms (100 to 2000): higher rides out
+more network trouble, lower plays sooner. The text frame {"type": "delay",
+"ms": N} changes it while connected, which restarts the client's speaker
+sessions. Without a delay the --latency-ms, --buffer-ms and --prebuffer-ms
+options apply. GET /devices?token=SECRET returns the
 receivers found on the network as JSON, for a client to offer as a choice.
 
 Run:  python relay.py --target "Entertainment Room" --token SECRET
@@ -67,10 +73,39 @@ def parse_udp_ports(text):
     return first, last
 
 
+# The range a client's delay is held to, in ms. pyatv announces 250 ms as the least it
+# supports, and values under the default of 200 have not been tried on a speaker.
+MIN_DELAY_MS, MAX_DELAY_MS = 100, 2000
+
+
+def clamp_delay(ms):
+    return min(max(ms, MIN_DELAY_MS), MAX_DELAY_MS)
+
+
+def query_delay(text):
+    """The delay=N of a connect address, or None when absent or not a whole number."""
+    try:
+        return clamp_delay(int(text))
+    except (TypeError, ValueError):
+        return None
+
+
+def frame_delay(message):
+    """The delay in a {"type": "delay", "ms": N} text frame, or None for anything else."""
+    try:
+        data = json.loads(message)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(data, dict) or data.get("type") != "delay" or type(data.get("ms")) is not int:
+        return None
+    return clamp_delay(data["ms"])
+
+
 class Client:
-    def __init__(self, websocket, label):
+    def __init__(self, websocket, label, delay_ms=None):
         self.websocket = websocket
         self.label = label
+        self.delay_ms = delay_ms           # None: the relay's own latency settings
         self.last_audible = float("-inf")  # loop time of the last non-silent audio
         self.targets = []                  # (name, config) pairs this client plays to
         self.told = ([], [])               # the speaker status last sent to it
@@ -213,6 +248,8 @@ class Relay:
                     raop = atv.settings.protocols.raop
                     raop.control_port, raop.timing_port = ports
                 reader.on_open = accepted  # live_pcm calls it once the speaker has accepted
+                # This runs in the session's own task, so other sessions keep their own delay.
+                live_pcm.session_delay_ms.set(getattr(reader, "delay_ms", None))
                 log.info("Connecting to %s", name)
                 await atv.stream.stream_file(reader, volume=self.volume)
             finally:
@@ -262,8 +299,10 @@ class Relay:
         if old is not None:
             old.reader.feed_eof()
             after = old.task
-            log.info("%s taken from %s by %s", name, old.owner.label, client.label)
+            if old.owner is not client:
+                log.info("%s taken from %s by %s", name, old.owner.label, client.label)
         reader = asyncio.StreamReader()
+        reader.delay_ms = client.delay_ms
         task = asyncio.create_task(self._play(reader, name, conf, after))
         self.slots[conf.identifier] = Slot(client, reader, task)
 
@@ -338,6 +377,18 @@ class Relay:
             except Exception:
                 log.exception("Background scan failed")
 
+    def _set_delay(self, client, delay_ms):
+        """A running session cannot change its delay, so start the client's sessions again.
+        Each speaker stays this client's throughout, so no other client can slip in."""
+        if delay_ms is None or delay_ms == client.delay_ms:
+            return
+        client.delay_ms = delay_ms
+        log.info("%s set the delay to %d ms", client.label, delay_ms)
+        for name, conf in client.targets:
+            self._reap(conf.identifier)
+            if getattr(self.slots.get(conf.identifier), "owner", None) is client:
+                self._claim(client, name, conf)
+
     async def handler(self, websocket):
         query = parse_qs(urlsplit(websocket.request.path).query)
         if not self._token_ok(query):
@@ -352,7 +403,7 @@ class Relay:
             await websocket.close(code=4404, reason="no matching speaker")
             return
 
-        client = Client(websocket, label)
+        client = Client(websocket, label, query_delay((query.get("delay") or [None])[0]))
         client.targets = targets
         self.clients.add(client)
         loop = asyncio.get_running_loop()
@@ -365,6 +416,7 @@ class Relay:
         try:
             async for message in websocket:
                 if not isinstance(message, bytes):
+                    self._set_delay(client, frame_delay(message))
                     continue
                 if dump:
                     dump.write(message)
