@@ -43,6 +43,102 @@ def quiet():
     return bytes(4410 * 4)
 
 
+real_play = r.Relay._play  # kept before main() swaps in fake_play
+
+
+class FakeAtv:
+    """Stands in for a pyatv connection; the test decides when the speaker accepts or the stream ends."""
+
+    def __init__(self):
+        raop = types.SimpleNamespace(control_port=0, timing_port=0)
+        self.settings = types.SimpleNamespace(protocols=types.SimpleNamespace(raop=raop))
+        self.stream = self
+        self.reader = None
+        self.connected = False
+        self.finish = asyncio.Event()
+
+    async def stream_file(self, reader, volume=None):
+        self.reader = reader
+        await self.finish.wait()
+
+    def ports(self):
+        return (self.settings.protocols.raop.control_port, self.settings.protocols.raop.timing_port)
+
+    def close(self):
+        pass
+
+
+def start_real(relay, name):
+    """Run the real _play against a fake speaker."""
+    atv = FakeAtv()
+
+    async def connect_fake(conf):
+        atv.connected = True
+        return atv
+
+    async def run():
+        relay._connect = connect_fake
+        await real_play(relay, asyncio.StreamReader(), name, dev(name))
+
+    return atv, asyncio.create_task(run())
+
+
+async def test_reachable_only_after_speaker_accepts():
+    relay = r.Relay([], "tok")
+    relay.failed = {"a"}
+    atv, task = start_real(relay, "A")
+    await asyncio.sleep(0.05)
+    assert relay.failed == {"a"}, "still waiting for the speaker, so not reachable yet"
+    atv.reader.on_open()  # live_pcm calls this once pyatv opens the audio source
+    assert relay.failed == set(), relay.failed
+    atv.finish.set(); await task
+
+
+async def test_udp_ports():
+    relay = r.Relay([], "tok", udp_ports=(6600, 6603))  # room for two speakers
+    a, task_a = start_real(relay, "A")
+    await asyncio.sleep(0.05)
+    b, task_b = start_real(relay, "B")
+    await asyncio.sleep(0.05)
+    assert a.ports() == (6600, 6601) and b.ports() == (6602, 6603), (a.ports(), b.ports())
+    c, task_c = start_real(relay, "C")
+    await asyncio.sleep(0.05)
+    assert task_c.done() and not c.connected, "no free ports: do not even connect to the speaker"
+    a.finish.set(); await task_a
+    d, task_d = start_real(relay, "D")
+    await asyncio.sleep(0.05)
+    assert d.ports() == (6600, 6601), d.ports()
+    b.finish.set(); d.finish.set(); await task_b; await task_d
+
+    free = r.Relay([], "tok")  # no range given: leave pyatv to pick
+    e, task_e = start_real(free, "E")
+    await asyncio.sleep(0.05)
+    assert e.ports() == (0, 0), e.ports()
+    e.finish.set(); await task_e
+
+
+async def test_live_source_reports_open():
+    """The other half of the status fix: the real hook pyatv calls must run on_open."""
+    calls = []
+    reader = asyncio.StreamReader()
+    reader.on_open = lambda: calls.append(1)
+    source = await r.live_pcm._open_live_source(reader, 44100, 2, 2)
+    assert calls == [1], calls
+    await source.close()
+    plain = await r.live_pcm._open_live_source(asyncio.StreamReader(), 44100, 2, 2)  # no hook is fine
+    await plain.close()
+
+
+def test_parse_udp_ports():
+    assert r.parse_udp_ports("6600-6619") == (6600, 6619)
+    for bad in ("6600", "6600-6600", "6619-6600", "0-9", "65535-65536", "a-b"):
+        try:
+            r.parse_udp_ports(bad)
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted {bad}")
+
+
 async def notices(ws):
     """Every status message waiting on this client's socket."""
     found = []
@@ -182,6 +278,10 @@ async def main():
     await test_notice_without_audio()
     await test_dead_speaker()
     await test_scan_miss()
+    await test_reachable_only_after_speaker_accepts()
+    await test_udp_ports()
+    await test_live_source_reports_open()
+    test_parse_udp_ports()
     print("ok")
 
 

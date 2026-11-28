@@ -128,6 +128,10 @@ class LivePcmSource(AudioSource):
 
 
 async def _open_live_source(source, sample_rate, channels, sample_size):
+    # pyatv opens the source only after the speaker has accepted the session.
+    on_open = getattr(source, "on_open", None)
+    if on_open:
+        on_open()
     return LivePcmSource(source, sample_rate, channels, sample_size)
 
 

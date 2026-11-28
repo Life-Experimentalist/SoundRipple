@@ -48,9 +48,9 @@ It creates `~/audiobridge`, a Python environment, a generated token in `relay.en
 A firewall that drops incoming traffic by default will stop the relay, and the symptoms are an app that times out or speakers that go missing. `deploy/install.sh` does not change the firewall. Allow:
 
 - TCP on the relay port (8765 unless you changed it) from the devices that cast to it.
-- UDP from your speakers. AirPlay speakers send timing and control packets back to ports that are picked at random for each session, and some discovery replies also arrive on random ports. Limit the rule to your home network.
+- UDP from your speakers. AirPlay speakers send timing and control packets back to the relay. By default those ports are picked at random for each session. To keep the rule narrow, give the relay a fixed range with `--udp-ports 6100-6115` (also accepted by `deploy/install.sh`), two ports for each speaker playing at once, and allow only that range. Some discovery replies may also arrive on random ports. Limit the rule to your home network.
 
-Test from a second device. A check run on the relay machine itself goes around the firewall. These UDP rules come from how pyatv opens its ports and have not been tried behind a firewall yet.
+Test from a second device. A check run on the relay machine itself goes around the firewall. This UDP advice comes from how pyatv opens its ports and has not been proven behind a firewall yet.
 
 ## Use the apps
 

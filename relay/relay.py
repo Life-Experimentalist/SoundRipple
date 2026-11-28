@@ -46,6 +46,15 @@ def _speakers(found):
     return [d for d in found if d.get_service(Protocol.RAOP) is not None]
 
 
+def parse_udp_ports(text):
+    """'FIRST-LAST' as (first, last). The range must hold at least one pair."""
+    first, _, last = text.partition("-")
+    first, last = int(first), int(last)
+    if not 1024 <= first < last <= 65535:
+        raise ValueError("expected FIRST-LAST between 1024 and 65535")
+    return first, last
+
+
 class Client:
     def __init__(self, websocket, label):
         self.websocket = websocket
@@ -73,8 +82,11 @@ class Relay:
     REFRESH_S = 90         # background rescan interval, keeps the known speakers current
     RESCANS = 4            # scans tried before a requested speaker counts as not found
 
-    def __init__(self, default_targets, token, volume=None, credentials=None):
+    def __init__(self, default_targets, token, volume=None, credentials=None, udp_ports=None):
         self.volume = volume
+        # Unused (control, timing) UDP port pairs. None leaves pyatv to pick random ports.
+        self.free_ports = None if udp_ports is None else {
+            (port, port + 1) for port in range(udp_ports[0], udp_ports[1], 2)}
         self.credentials = credentials or {}  # device id -> pairing credentials
         self.default_targets = default_targets
         self.token = token
@@ -147,19 +159,37 @@ class Relay:
     async def _play(self, reader, name, conf, after=None):
         if after is not None:
             await asyncio.gather(after, return_exceptions=True)  # let the previous session close first
+        ports = None
+        if self.free_ports is not None:
+            if not self.free_ports:
+                log.error("No free UDP ports for %s, give --udp-ports a wider range", name)
+                return
+            ports = min(self.free_ports)
+            self.free_ports.remove(ports)
+
+        def accepted():
+            log.info("Streaming to %s", name)
+            self.failed.discard(conf.identifier)
+
         try:
             atv = await self._connect(conf)
             if atv is None:
                 return
             try:
-                log.info("Streaming to %s", name)
-                self.failed.discard(conf.identifier)
+                if ports:
+                    raop = atv.settings.protocols.raop
+                    raop.control_port, raop.timing_port = ports
+                reader.on_open = accepted  # live_pcm calls it once the speaker has accepted
+                log.info("Connecting to %s", name)
                 await atv.stream.stream_file(reader, volume=self.volume)
             finally:
                 atv.close()
                 log.info("Stopped streaming to %s", name)
         except Exception:
             log.exception("Playback to %s failed", name)
+        finally:
+            if ports:
+                self.free_ports.add(ports)
 
     def _token_ok(self, query):
         supplied = (query.get("token") or [""])[0]
@@ -363,6 +393,9 @@ async def main():
                     help="most audio the relay keeps queued, older is dropped (default 150)")
     ap.add_argument("--prebuffer-ms", type=int, default=80,
                     help="audio collected before playback starts (default 80)")
+    ap.add_argument("--udp-ports", type=parse_udp_ports, default=None, metavar="FIRST-LAST",
+                    help="UDP ports for AirPlay timing and control, two per speaker playing at once, "
+                         "so a firewall rule can stay narrow (default: random)")
     ap.add_argument("--credentials", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "credentials.json"),
                     help="pairing credentials saved by pair.py, for receivers that ask for a code")
     ap.add_argument("--token", default=os.environ.get("AUDIOBRIDGE_TOKEN"))
@@ -375,7 +408,7 @@ async def main():
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     live_pcm.enable(args.latency_ms, args.buffer_ms, args.prebuffer_ms)
-    relay = Relay(args.target, args.token, args.volume, load_credentials(args.credentials))
+    relay = Relay(args.target, args.token, args.volume, load_credentials(args.credentials), args.udp_ports)
     await relay.scan()
     background = [asyncio.create_task(relay.janitor()), asyncio.create_task(relay.refresher())]
     async with serve(relay.handler, args.host, args.port, max_size=2**20, close_timeout=2,
