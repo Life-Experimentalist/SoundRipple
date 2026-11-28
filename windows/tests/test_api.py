@@ -24,6 +24,9 @@ class FakeEngine:
             raise RuntimeError("Could not start the AirPlay engine on this PC")
         return address(self.port)
 
+    def drain(self):
+        pass
+
 
 def make_api(tmp_path, devices=lambda: ["Speakers", "Headset"], local_engine=None):
     return api_module.Api(str(tmp_path / "settings.json"), source_factory=lambda device: FakeSource(),

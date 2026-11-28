@@ -1,11 +1,15 @@
 """Tests for engine.py, the relay run inside the app. No network scan, no real pairing."""
+import asyncio
 import json
+import threading
 from urllib.parse import urlsplit
 
 import pytest
 
+import api as api_module
 import client
 import engine as engine_module
+from test_client import FakeSource
 
 
 @pytest.fixture(autouse=True)
@@ -99,3 +103,32 @@ def test_pairing_failures_save_nothing(pairing):
     e.begin_pairing("TV")
     e.cancel_pairing()
     assert all(h.closed for h in handlers) and not file.exists() and not conf.credentials
+
+
+def test_closing_the_window_waits_for_the_speaker_session_to_end(tmp_path, monkeypatch):
+    playing, ended = threading.Event(), threading.Event()
+
+    async def resolve(self, names):
+        return [(n, FakeConf()) for n in names]
+
+    async def play(self, reader, name, conf, after=None):
+        playing.set()
+        while await reader.read(65536):
+            pass
+        await asyncio.sleep(0.6)  # pyatv still sends its padding and then TEARDOWN
+        ended.set()
+
+    monkeypatch.setattr(engine_module.relay.Relay, "resolve", resolve)
+    monkeypatch.setattr(engine_module.relay.Relay, "_play", play)
+    a = api_module.Api(str(tmp_path / "settings.json"), source_factory=lambda device: FakeSource(),
+                       local_engine=engine_module.Engine(str(tmp_path / "credentials.json")))
+    assert a.start({"mode": "direct", "targets": ["Kitchen"]}) == ""
+    assert playing.wait(10)
+    a.shutdown()
+    assert ended.is_set()  # the process exits right after this, killing the engine thread
+
+
+def test_closing_does_not_start_an_engine_that_never_ran(tmp_path):
+    e = engine_module.Engine(str(tmp_path / "credentials.json"))
+    e.drain()
+    assert e._thread is None

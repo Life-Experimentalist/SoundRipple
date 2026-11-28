@@ -26,6 +26,7 @@ log = logging.getLogger("relay")
 LATENCY_MS = 200     # relay.py's default
 START_TIMEOUT = 15   # seconds for the engine to start listening
 PAIR_TIMEOUT = 30    # seconds for one pairing step
+DRAIN_TIMEOUT = 3    # seconds closing the window waits for speaker sessions to end
 
 
 def credentials_path():
@@ -75,6 +76,25 @@ class Engine:
             ready.set()
 
         await relay.run(self._relay, "127.0.0.1", 0, listening)
+
+    def drain(self, timeout=DRAIN_TIMEOUT):
+        """Give open AirPlay sessions time to end properly. The engine thread is
+        a daemon, so it is cut off as soon as the app exits."""
+        if not (self._loop and self._thread and self._thread.is_alive()):
+            return
+        waiting = asyncio.run_coroutine_threadsafe(self._drained(), self._loop)
+        try:
+            waiting.result(timeout)
+        except TimeoutError:
+            waiting.cancel()
+            log.warning("Closing before every speaker session ended")
+
+    async def _drained(self):
+        while self._relay.clients:  # the engine has not yet seen the app disconnect
+            await asyncio.sleep(0.05)
+        tasks = [slot.task for slot in self._relay.slots.values()] + list(self._relay.closing.values())
+        if tasks:
+            await asyncio.wait(tasks)
 
     # Pairing, for receivers that show a code (Apple TV)
 

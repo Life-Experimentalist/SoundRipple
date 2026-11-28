@@ -184,3 +184,4 @@ class Api:
         """Called when the window closes."""
         if self._streamer:
             self._streamer.stop(wait=1)
+        self._engine.drain()
