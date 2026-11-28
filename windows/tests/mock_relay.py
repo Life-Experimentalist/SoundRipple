@@ -98,7 +98,7 @@ class MockRelay:
     async def _handler(self, ws):
         parts = urlsplit(ws.request.path)
         query = parse_qs(parts.query)
-        record = {"query": query, "headers": dict(ws.request.headers.raw_items()), "bytes": 0}
+        record = {"query": query, "headers": dict(ws.request.headers.raw_items()), "bytes": 0, "texts": []}
         self.connections.append(record)
         if (query.get("token") or [""])[0] != self.token:
             await ws.close(4401, "bad token")
@@ -112,6 +112,8 @@ class MockRelay:
             async for message in ws:
                 if isinstance(message, bytes):
                     record["bytes"] += len(message)
+                else:
+                    record["texts"].append(message)
         except Exception:
             pass
         finally:

@@ -8,7 +8,7 @@ import pytest
 import api as api_module
 import client
 from mock_relay import TOKEN
-from test_client import DEVICES, FakeSource, address, relay, wait_until
+from test_client import DEVICES, FakeSource, address, dead_port, relay, wait_until
 
 
 class FakeEngine:
@@ -105,7 +105,7 @@ def test_fetch_speakers_through_the_api(tmp_path):
     with relay(devices=DEVICES, require_cf=("i", "s")) as r:
         a = make_api(tmp_path)
         res = a.fetch_speakers(address(r.port), "i", "s", "relay")
-        assert res == {"devices": DEVICES, "error": None}
+        assert res == {"devices": DEVICES, "error": None, "via": "relay"}
         res = a.fetch_speakers(address(r.port), mode="relay")
         assert res["devices"] is None and "403" in res["error"] and TOKEN not in res["error"]
 
@@ -145,7 +145,8 @@ def test_this_pc_mode_explains_a_missing_speaker_without_mentioning_a_relay(tmp_
 def test_this_pc_mode_lists_speakers_from_the_engine(tmp_path):
     with relay(devices=DEVICES) as r:
         a = make_api(tmp_path, local_engine=FakeEngine(r.port))
-        assert a.fetch_speakers("ws://ignored", "i", "s", "direct") == {"devices": DEVICES, "error": None}
+        res = a.fetch_speakers("ws://ignored", "i", "s", "direct")
+        assert res == {"devices": DEVICES, "error": None, "via": "direct"}
         assert "CF-Access-Client-Id" not in r.device_requests[0]["headers"]
 
 
@@ -158,14 +159,20 @@ def test_prepare_starts_the_engine_only_in_this_pc_mode(tmp_path):
     a.save_settings({"mode": "direct"})
     a.prepare()
     assert engine.starts == 1
+    a.save_settings({"mode": "auto", "addresses": "ws://relay:1/?token=x"})
+    a.prepare()
+    assert engine.starts == 1                                 # a relay may answer, wait for Start
+    a.save_settings({"addresses": "  "})
+    a.prepare()
+    assert engine.starts == 2
 
 
 @pytest.mark.parametrize("saved, mode", [
-    (None, "direct"),                                      # a new install
-    ({"addresses": "ws://relay:8765/?token=x"}, "relay"),  # an install that already uses a relay
-    ({"addresses": "  "}, "direct"),
+    (None, "auto"),                                        # a new install
+    ({"addresses": "ws://relay:8765/?token=x"}, "auto"),   # saved before there was a mode
     ({"addresses": "ws://relay", "mode": "direct"}, "direct"),
-    ({"mode": "something else"}, "direct"),
+    ({"mode": "relay"}, "relay"),
+    ({"mode": "something else"}, "auto"),
 ])
 def test_which_mode_an_install_starts_in(tmp_path, saved, mode):
     if saved is not None:
@@ -176,3 +183,128 @@ def test_which_mode_an_install_starts_in(tmp_path, saved, mode):
 def test_version_matches_pyproject():
     project = tomllib.loads((Path(__file__).parent.parent / "pyproject.toml").read_text())
     assert project["project"]["version"].startswith(api_module.VERSION)
+
+
+def test_delay_is_saved_cleaned_and_reaches_a_running_cast(tmp_path):
+    with relay() as r:
+        a = make_api(tmp_path)
+        assert a.get_state()["settings"]["delay"] == 200
+        a.save_settings({"delay": True})
+        assert a.get_state()["settings"]["delay"] == 200
+        a.save_settings({"delay": 99999})
+        assert a.get_state()["settings"]["delay"] == 2000
+        assert a.start({"mode": "relay", "addresses": address(r.port), "delay": 400}) == ""
+        assert wait_until(lambda: r.total_bytes > 0)
+        assert r.connections[0]["query"]["delay"] == ["400"]
+        assert a.set_delay(750) == 750
+        assert wait_until(lambda: r.connections[0]["texts"] == ['{"type": "delay", "ms": 750}'])
+        assert client.load_settings(str(tmp_path / "settings.json"))["delay"] == 750
+        a.stop()
+        assert wait_until(lambda: not a.get_status()["running"])
+        assert a.set_delay(120) == 100                            # rounded to the step, kept for next time
+        assert a.get_state()["settings"]["delay"] == 100
+
+
+# Auto mode: the relay when one answers, this PC otherwise
+
+def test_auto_casts_through_a_relay_that_answers(tmp_path):
+    with relay() as r:
+        engine = FakeEngine()
+        a = make_api(tmp_path, local_engine=engine)
+        assert a.start({"mode": "auto", "addresses": address(r.port), "targets": []}) == ""
+        assert wait_until(lambda: a.get_status()["state"] == "streaming")
+        status = a.get_status()
+        assert status["path"] == f"Using the relay at 127.0.0.1:{r.port}"
+        assert status["text"] == f"Streaming to 127.0.0.1:{r.port}"
+        assert "target" not in r.connections[0]["query"] and engine.starts == 0
+        a.stop()
+        assert wait_until(lambda: not a.get_status()["running"])
+
+
+@pytest.mark.parametrize("addresses, why", [("", "no relay address is set"), ("dead", "no relay answered")])
+def test_auto_casts_from_this_pc_without_a_reachable_relay(tmp_path, addresses, why):
+    if addresses == "dead":
+        addresses = address(dead_port())
+    with relay() as r:
+        a = make_api(tmp_path, local_engine=FakeEngine(r.port))
+        form = {"mode": "auto", "addresses": addresses, "cf_id": "i", "cf_secret": "s", "targets": ["Kitchen"]}
+        assert a.start(form) == ""
+        assert wait_until(lambda: a.get_status()["state"] == "streaming")
+        status = a.get_status()
+        assert status["path"] == f"Using This PC ({why})" and status["text"] == "Streaming to Kitchen"
+        assert "CF-Access-Client-Secret" not in r.connections[0]["headers"]
+        a.stop()
+        assert wait_until(lambda: not a.get_status()["running"])
+        assert a.get_state()["settings"]["mode"] == "auto"
+
+
+def test_auto_shows_a_rejected_token_and_does_not_fall_back(tmp_path):
+    with relay() as r:
+        engine = FakeEngine(r.port)
+        a = make_api(tmp_path, local_engine=engine)
+        form = {"mode": "auto", "addresses": address(r.port, token="wrong"), "targets": ["Kitchen"]}
+        error = a.start(form)
+        assert "rejected the token" in error and "wrong" not in error
+        status = a.get_status()
+        assert status["state"] == "error" and status["text"] == error and not status["running"]
+        assert status["path"] == "" and engine.starts == 0 and not r.connections
+        res = a.fetch_speakers(address(r.port, token="wrong"), mode="auto")
+        assert res == {"devices": None, "error": error, "via": ""}
+        assert engine.starts == 0
+
+
+def test_auto_checks_the_address_and_needs_a_speaker_for_this_pc(tmp_path):
+    engine = FakeEngine()
+    a = make_api(tmp_path, local_engine=engine)
+    assert "must start with" in a.start({"mode": "auto", "addresses": "http://nope", "targets": ["K"]})
+    assert a.start({"mode": "auto", "addresses": "", "targets": []}) == api_module.NO_SPEAKER_CHOSEN
+    assert a.get_status()["path"] == "Using This PC (no relay address is set)" and engine.starts == 0
+
+
+def test_auto_lists_speakers_from_whichever_it_would_cast_through(tmp_path):
+    engine_devices = [DEVICES[1]]
+    with relay(devices=DEVICES) as r, relay(devices=engine_devices) as local:
+        a = make_api(tmp_path, local_engine=FakeEngine(local.port))
+        res = a.fetch_speakers(address(r.port), mode="auto")
+        assert res == {"devices": DEVICES, "error": None, "via": "relay"}
+        assert a.get_status()["path"] == f"Using the relay at 127.0.0.1:{r.port}"
+        res = a.fetch_speakers(address(dead_port()), mode="auto")
+        assert res == {"devices": engine_devices, "error": None, "via": "direct"}
+        assert a.get_status()["path"] == "Using This PC (no relay answered)"
+
+
+def test_auto_does_not_look_again_while_casting(tmp_path, monkeypatch):
+    with relay(devices=DEVICES) as r:
+        a = make_api(tmp_path, local_engine=FakeEngine())
+        assert a.start({"mode": "auto", "addresses": address(r.port)}) == ""
+        assert wait_until(lambda: a.get_status()["state"] == "streaming")
+        monkeypatch.setattr(client, "find_relay", lambda *args: pytest.fail("looked during a cast"))
+        assert a.fetch_speakers("", mode="auto") == {"devices": DEVICES, "error": None, "via": "relay"}
+        assert a.start({"mode": "auto"}) == ""
+        assert a.get_status()["path"] == f"Using the relay at 127.0.0.1:{r.port}"
+        a.stop()
+        assert wait_until(lambda: not a.get_status()["running"])
+
+
+def test_the_path_shown_is_dropped_when_the_route_settings_change(tmp_path):
+    a = make_api(tmp_path)
+    a.start({"mode": "auto", "addresses": "", "targets": []})
+    a.save_settings({"theme": "dark", "targets": ["K"]})
+    assert a.get_status()["path"]
+    a.save_settings({"addresses": "ws://new"})
+    assert a.get_status()["path"] == ""
+
+
+def test_looking_for_the_relay_is_shown_and_closing_meanwhile_starts_nothing(tmp_path, monkeypatch):
+    a = make_api(tmp_path)
+    seen = []
+
+    def find(*args):
+        seen.append(a.get_status()["text"])
+        a.shutdown()                                          # the window closes during the look
+        return "ws://127.0.0.1:1/?token=x", None
+
+    monkeypatch.setattr(client, "find_relay", find)
+    a.start({"mode": "auto", "addresses": "ws://127.0.0.1:1/?token=x"})
+    assert seen == [api_module.LOOKING]
+    assert not a.get_status()["running"] and a._streamer is None

@@ -23,6 +23,7 @@ ROUND_DELAY = 3           # pause after a full round through the list
 SILENCE_PAUSE = 3         # stop sending after this much digital silence
 SILENT_PEAK = 8           # peak (of 32768) at or below this counts as silence
 MAX_QUEUED_CHUNKS = 25    # about half a second of audio, more is dropped
+MIN_DELAY, MAX_DELAY, DELAY_STEP, DEFAULT_DELAY = 100, 2000, 50, 200  # playout delay in ms
 
 CLOSE_BAD_TOKEN = 4401
 CLOSE_NO_SPEAKER = 4404
@@ -99,12 +100,24 @@ def cf_headers(cf_id, cf_secret):
     return {"CF-Access-Client-Id": cf_id, "CF-Access-Client-Secret": cf_secret or ""}
 
 
-def stream_url(address, targets):
-    """The address with one &target=NAME per chosen speaker added."""
+def clean_delay(value):
+    """A usable playout delay in ms: a whole number in range and on a step, else the default."""
+    if type(value) is not int:  # not a bool either: the relay wants a JSON integer
+        return DEFAULT_DELAY
+    return min(max((value + DELAY_STEP // 2) // DELAY_STEP * DELAY_STEP, MIN_DELAY), MAX_DELAY)
+
+
+def stream_url(address, targets, delay=None):
+    """The address with one &target=NAME per chosen speaker added, and &delay=N,
+    which replaces any delay written in the address."""
     parts = urlsplit(address)
     query = parts.query
+    if delay is not None:
+        query = "&".join(p for p in query.split("&") if not p.startswith("delay="))
     for name in targets:
         query += ("&" if query else "") + "target=" + quote(name, safe="")
+    if delay is not None:
+        query += ("&" if query else "") + f"delay={delay}"
     return urlunsplit(parts._replace(query=query))
 
 
@@ -167,6 +180,46 @@ def fetch_devices(addresses, cf_id="", cf_secret=""):
     return None, error
 
 
+def find_relay(addresses, cf_id="", cf_secret=""):
+    """Auto mode: is there a relay this PC can cast through right now?
+
+    Tries each address in turn. Returns (address, None) for the first relay that
+    answers, (None, error text) when one answers and refuses this PC, and
+    (None, None) when none of them answers as a relay.
+    """
+    headers = cf_headers(cf_id, cf_secret)
+    for address in addresses:
+        try:
+            secure, host, port, path = devices_target(address)
+            if not host:
+                continue
+            conn_class = http.client.HTTPSConnection if secure else http.client.HTTPConnection
+            conn = conn_class(host, port, timeout=CONNECT_TIMEOUT)
+        except ValueError:
+            continue
+        try:
+            conn.connect()
+            conn.request("GET", path, headers=headers)
+            try:
+                status = conn.getresponse().status
+            except TimeoutError:
+                # A relay refuses a bad token at once. With a good one it may
+                # still be looking for speakers before it answers.
+                return address, None
+        except (OSError, http.client.HTTPException, ValueError):
+            continue
+        finally:
+            conn.close()
+        if status == 200:
+            return address, None
+        if status == 401:
+            return None, f"The relay at {host_of(address)} rejected the token. Check the address."
+        if status == 403:
+            return None, (f"The relay at {host_of(address)} refused the connection (HTTP 403). "
+                          "Check the Cloudflare Access settings.")
+    return None, None
+
+
 def peak_of(pcm):
     samples = np.frombuffer(pcm, dtype="<i2")
     if samples.size == 0:
@@ -181,8 +234,10 @@ class Streamer:
     touches the GUI: the GUI reads status() now and then.
     """
 
-    def __init__(self, addresses, targets=(), cf_id="", cf_secret="", source=None, label=""):
+    def __init__(self, addresses, targets=(), cf_id="", cf_secret="", source=None, label="",
+                 delay=DEFAULT_DELAY):
         self.addresses = list(addresses)
+        self.delay = delay    # set_delay() changes it while running; only the worker sends it
         self.label = label    # shown instead of host:port, for the engine inside this app
         self.targets = list(targets)
         self.headers = cf_headers(cf_id, cf_secret)
@@ -215,6 +270,10 @@ class Streamer:
         self._stop.set()
         if wait and self._thread:
             self._thread.join(wait)
+
+    def set_delay(self, delay):
+        """Use another playout delay, on the open connection and after a reconnect."""
+        self.delay = delay
 
     def feed(self, pcm):
         """Called from the capture thread with each chunk of PCM."""
@@ -277,19 +336,21 @@ class Streamer:
         """Connect and stream until the connection ends. Returns (close code, None),
         or (None, reason) when the address could not be opened at all."""
         opened = False
+        delay = self.delay
         try:
-            with connect(stream_url(address, self.targets),
+            with connect(stream_url(address, self.targets, delay),
                          additional_headers=self.headers or None,
                          open_timeout=CONNECT_TIMEOUT, close_timeout=2,
                          ping_interval=15, ping_timeout=15,
                          max_size=None, compression=None, proxy=None) as ws:
                 opened = True
-                return self._send_loop(ws, where), None
+                return self._send_loop(ws, where, delay), None
         except Exception as exc:
             return None, (None if opened else describe_error(exc))
 
-    def _send_loop(self, ws, where):
-        """Send until the connection ends. Returns the close code, or None."""
+    def _send_loop(self, ws, where, delay):
+        """Send until the connection ends. Returns the close code, or None.
+        delay is the one the relay already has from the address."""
         while True:  # old audio is not worth sending after a reconnect
             try:
                 self.chunks.get_nowait()
@@ -307,6 +368,10 @@ class Streamer:
                         self._notice = notice
                 except TimeoutError:
                     pass
+                wanted = self.delay
+                if wanted != delay:
+                    ws.send(json.dumps({"type": "delay", "ms": wanted}))
+                    delay = wanted
                 try:
                     pcm = self.chunks.get(timeout=0.05)
                 except queue.Empty:
@@ -329,10 +394,11 @@ def settings_path():
                         "AudioBridge", "settings.json")
 
 
-DEFAULT_SETTINGS = {"mode": "direct", "addresses": "", "cf_id": "", "cf_secret": "", "targets": [],
-                    "device": "", "theme": "system"}
+DEFAULT_SETTINGS = {"mode": "auto", "addresses": "", "cf_id": "", "cf_secret": "", "targets": [],
+                    "device": "", "theme": "system", "delay": DEFAULT_DELAY}
 THEMES = ("system", "light", "dark")
-MODES = ("direct", "relay")   # direct: this PC sends AirPlay itself
+# auto: a relay when one answers, else this PC. direct: this PC sends AirPlay itself.
+MODES = ("auto", "direct", "relay")
 
 
 def load_settings(path=None):
@@ -345,12 +411,11 @@ def load_settings(path=None):
         saved = {}
     settings = {k: saved.get(k, v) if isinstance(saved.get(k, v), type(v)) else v
                 for k, v in DEFAULT_SETTINGS.items()}
+    settings["delay"] = clean_delay(saved.get("delay"))
     if settings["theme"] not in THEMES:
         settings["theme"] = "system"
-    if "mode" not in saved and settings["addresses"].strip():
-        settings["mode"] = "relay"  # saved before there was a choice, with a relay set up
     if settings["mode"] not in MODES:
-        settings["mode"] = "direct"
+        settings["mode"] = "auto"
     return settings
 
 

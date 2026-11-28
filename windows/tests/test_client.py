@@ -413,7 +413,8 @@ def test_check_addresses():
 def test_settings_round_trip_and_bad_files(tmp_path):
     path = str(tmp_path / "AudioBridge" / "settings.json")
     assert client.load_settings(path) == client.DEFAULT_SETTINGS
-    saved = {"mode": "direct", "addresses": "ws://a\nws://b","cf_id": "i", "cf_secret": "s", "targets": ["K"], "device": "D", "theme": "light"}
+    saved = {"mode": "direct", "addresses": "ws://a\nws://b","cf_id": "i", "cf_secret": "s", "targets": ["K"], "device": "D",
+             "theme": "light", "delay": 350}
     client.save_settings(saved, path)
     assert client.load_settings(path) == saved
     with open(path, "w") as f:
@@ -426,3 +427,140 @@ def test_settings_round_trip_and_bad_files(tmp_path):
     with open(path, "w") as f:
         f.write('{"theme": "purple"}')
     assert client.load_settings(path)["theme"] == "system"
+
+
+# Delay
+
+@pytest.mark.parametrize("value, clean", [
+    (200, 200), (100, 100), (2000, 2000), (99, 100), (-5, 100), (5000, 2000),
+    (224, 200), (225, 250),                                     # steps of 50
+    (True, 200), ("300", 200), (300.0, 200), (None, 200),       # not a whole number
+])
+def test_clean_delay(value, clean):
+    assert client.clean_delay(value) == clean and type(client.clean_delay(value)) is int
+
+
+@pytest.mark.parametrize("saved, delay", [("{}", 200), ('{"delay": 450}', 450), ('{"delay": 10}', 100),
+                                          ('{"delay": true}', 200), ('{"delay": "900"}', 200)])
+def test_saved_delay_is_cleaned(tmp_path, saved, delay):
+    path = tmp_path / "settings.json"
+    path.write_text(saved)
+    assert client.load_settings(str(path))["delay"] == delay
+
+
+def test_stream_url_carries_the_delay_in_place_of_one_in_the_address():
+    assert client.stream_url("ws://h:1/?token=a", ["K"], 350) == "ws://h:1/?token=a&target=K&delay=350"
+    assert client.stream_url("ws://h:1/?delay=900&token=a", [], 350) == "ws://h:1/?token=a&delay=350"
+    assert client.stream_url("ws://h:1/?token=a&delay=900", []) == "ws://h:1/?token=a&delay=900"
+
+
+def test_delay_goes_with_every_connect_and_a_change_is_sent_once():
+    with relay() as r:
+        with running([address(r.port)], delay=300) as s:
+            assert wait_until(lambda: r.total_bytes > 0)
+            assert r.connections[0]["query"]["delay"] == ["300"]
+            assert r.connections[0]["texts"] == []
+            s.set_delay(300)                                     # no change, nothing to send
+            s.set_delay(650)
+            assert wait_until(lambda: r.connections[0]["texts"])
+            sent = r.total_bytes
+            assert wait_until(lambda: r.total_bytes > sent + 20 * len(loud_chunk()))
+            assert r.connections[0]["texts"] == ['{"type": "delay", "ms": 650}']
+            r.drop_all()
+            assert wait_until(lambda: len(r.connections) > 1 and r.connections[1]["bytes"] > 0)
+            assert r.connections[1]["query"]["delay"] == ["650"] and r.connections[1]["texts"] == []
+
+
+def test_delay_change_is_sent_while_nothing_plays():
+    with relay() as r:
+        with running([address(r.port)], source=FakeSource(silent_never=True)) as s:
+            assert wait_until(lambda: r.connections and s.status().text.startswith(("Streaming", "Connected")))
+            assert r.connections[0]["query"]["delay"] == ["200"]
+            s.set_delay(500)
+            assert wait_until(lambda: r.connections[0]["texts"] == ['{"type": "delay", "ms": 500}'])
+
+
+def test_delay_changed_while_disconnected_goes_with_the_next_connect():
+    port = dead_port()
+    with running([address(port)]) as s:
+        s.set_delay(800)
+        assert s.delay == 800
+
+
+# Looking for a relay (auto mode)
+
+@contextlib.contextmanager
+def tcp_server(reply):
+    """Accepts connections and answers each with these bytes, or never answers when None."""
+    server = socket.create_server(("127.0.0.1", 0))
+    server.settimeout(0.05)
+    done = threading.Event()
+    held = []
+
+    def run():
+        while not done.is_set():
+            try:
+                conn, _ = server.accept()
+            except OSError:
+                continue
+            held.append(conn)
+            if reply is not None:
+                conn.settimeout(5)
+                conn.recv(4096)
+                conn.sendall(reply)
+                conn.close()
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    try:
+        yield server.getsockname()[1]
+    finally:
+        done.set()
+        thread.join(5)
+        for conn in held:
+            conn.close()
+        server.close()
+
+
+def test_find_relay_takes_the_first_address_that_answers():
+    assert client.find_relay([]) == (None, None)
+    assert client.find_relay([address(dead_port()), "ws://[bad", "ws://"]) == (None, None)
+    with relay() as r:
+        assert client.find_relay([address(dead_port()), address(r.port)]) == (address(r.port), None)
+        assert r.device_requests[0]["query"] == {"token": [TOKEN]} and not r.connections
+
+
+@pytest.mark.parametrize("relay_kw, token, words", [
+    ({}, "wrong", "rejected the token"),
+    ({"require_cf": ("i", "s")}, TOKEN, "HTTP 403"),
+])
+def test_find_relay_stops_at_a_relay_that_refuses(relay_kw, token, words):
+    with relay(**relay_kw) as refusing, relay() as willing:
+        found, error = client.find_relay([address(refusing.port, token), address(willing.port)])
+        assert found is None and words in error and f"127.0.0.1:{refusing.port}" in error
+        assert "token=" not in error and not willing.device_requests
+
+
+def test_find_relay_sends_the_cloudflare_headers():
+    with relay(require_cf=("i", "s")) as r:
+        assert client.find_relay([address(r.port)], "i", "s") == (address(r.port), None)
+
+
+@pytest.mark.parametrize("reply", [
+    b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n",   # a tunnel whose relay is off
+    b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n",     # some other web server
+    b"SSH-2.0-OpenSSH\r\n",
+    b"",
+])
+def test_find_relay_passes_over_what_is_not_a_relay(reply):
+    with tcp_server(reply) as port, relay() as r:
+        assert client.find_relay([address(port), address(r.port)]) == (address(r.port), None)
+
+
+def test_find_relay_counts_a_slow_answer_as_a_relay(monkeypatch):
+    """With the right token a relay may still be scanning; a wrong one is refused at once."""
+    monkeypatch.setattr(client, "CONNECT_TIMEOUT", 0.3)
+    with tcp_server(None) as port:
+        started = time.monotonic()
+        assert client.find_relay([address(port)]) == (address(port), None)
+        assert time.monotonic() - started < 2

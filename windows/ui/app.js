@@ -3,11 +3,13 @@
 const $ = (id) => document.getElementById(id);
 let api = null;
 let state = null;          // from api.get_state()
-let targets = [];          // chosen speaker names; in relay mode, empty means the relay default
-let mode = "direct";       // "direct": this PC sends AirPlay itself, "relay": a relay does
+let targets = [];          // chosen speaker names; for a relay, empty means the relay default
+let mode = "auto";         // "direct": this PC sends AirPlay itself, "relay": a relay does, "auto": either
 let pairing = null;        // the speaker row being paired
 let theme = "system";
 let running = false;
+let starting = false;      // waiting for api.start, which may first look for the relay
+let delayTimer = null;
 let saveTimer = null;
 
 function values() {
@@ -20,6 +22,7 @@ function values() {
     targets: targets,
     device: picked === "" ? "" : picked,
     theme: theme,
+    delay: Number($("delay").value),
   };
 }
 
@@ -51,6 +54,11 @@ function tellTitleBar() {
 // Where the sound goes out from
 
 const MODE_TEXT = {
+  auto: {
+    help: "Uses your relay when it answers, so your devices can take turns on the speakers. Otherwise this PC sends the sound itself. It looks when you press Start casting or Choose speakers.",
+    speakers: "With none chosen, a relay plays on the speakers it was started with. This PC needs at least one chosen.",
+    none: "None chosen",
+  },
   direct: {
     help: "This PC sends the sound to the speakers itself. The PC and the speakers must be on the same network.",
     speakers: "Press Choose to pick from the speakers on this network.",
@@ -69,8 +77,7 @@ function applyMode(choice) {
   mode = choice;
   document.querySelectorAll("#mode button").forEach((b) =>
     b.setAttribute("aria-pressed", String(b.dataset.mode === choice)));
-  $("relay-fields").hidden = choice !== "relay";
-  $("speaker-default").hidden = choice !== "relay";
+  $("relay-fields").hidden = choice === "direct";
   $("mode-help").textContent = MODE_TEXT[choice].help;
   $("speakers-help").textContent = MODE_TEXT[choice].speakers;
   speakersNote("", false);
@@ -139,18 +146,22 @@ async function chooseSpeakers() {
   const asked = mode;
   let res;
   try {
+    clearTimeout(saveTimer);  // a late save would wipe the path line this look is about to set
+    await api.save_settings(values());
     res = await api.fetch_speakers($("addresses").value, $("cf-id").value, $("cf-secret").value, asked);
   } finally {
     button.disabled = false;
   }
   if (asked !== mode) return;
   if (!res.devices) return speakersNote(res.error, true);
-  if (!res.devices.length) return speakersNote(MODE_TEXT[mode].empty, true);
+  if (!res.devices.length) return speakersNote(MODE_TEXT[res.via].empty, true);
   speakersNote("", false);
-  openDialog(res.devices);
+  openDialog(res.devices, res.via);
 }
 
-function openDialog(devices) {
+// via is who listed the speakers: "direct" this PC, "relay" a relay
+function openDialog(devices, via) {
+  $("speaker-default").hidden = via !== "relay";
   const list = $("speaker-list");
   list.replaceChildren();
   const known = devices.map((d) => d.name);
@@ -174,13 +185,13 @@ function openDialog(devices) {
     const meta = document.createElement("div");
     meta.className = "meta";
     meta.textContent = row.meta;
-    if (row.needsPairing) meta.textContent += mode === "direct" ? ", needs pairing" : ", needs pairing on the relay";
+    if (row.needsPairing) meta.textContent += via === "direct" ? ", needs pairing" : ", needs pairing on the relay";
     text.append(name, meta);
     label.append(box, text);
     const line = document.createElement("div");
     line.className = "speaker-row";
     line.append(label);
-    if (row.needsPairing && mode === "direct") {
+    if (row.needsPairing && via === "direct") {
       const pair = document.createElement("button");
       pair.type = "button";
       pair.className = "btn";
@@ -195,7 +206,7 @@ function openDialog(devices) {
   $("speaker-dialog").showModal();
 }
 
-// Pairing (This PC mode): the receiver shows a code, the user types it here
+// Pairing (this PC sending): the receiver shows a code, the user types it here
 
 function pairNote(text, isError) {
   const note = $("pair-note");
@@ -260,6 +271,17 @@ function closeDialog(result) {
   saveSoon();
 }
 
+// Delay: the label follows the slider, the value is sent once it is let go
+
+function showDelay(ms) {
+  $("delay-value").textContent = ms + " ms";
+}
+
+function delayLetGo() {
+  clearTimeout(delayTimer);  // arrow keys report every step, so wait for the last one
+  delayTimer = setTimeout(() => api.set_delay(Number($("delay").value)), 500);
+}
+
 // Status
 
 function lock(on) {
@@ -277,10 +299,12 @@ async function poll() {
     $("meter").style.width = s.level + "%";
     const go = $("go");
     go.textContent = s.stopping ? "Stopping..." : s.running ? "Stop" : "Start casting";
-    go.disabled = s.stopping;
+    go.disabled = starting || s.stopping;
     go.classList.toggle("primary", !s.running);
     go.classList.toggle("danger", s.running);
-    lock(s.running);
+    lock(starting || s.running);
+    $("path").textContent = s.path;
+    $("path").hidden = !s.path;
   } catch (e) {
     // the window is closing
   }
@@ -289,8 +313,14 @@ async function poll() {
 async function onGo() {
   if (running) {
     await api.stop();
-  } else {
-    await api.start(values());
+  } else if (!starting) {
+    starting = true;
+    $("go").disabled = true;
+    try {
+      await api.start(values());
+    } finally {
+      starting = false;
+    }
   }
   poll();
 }
@@ -306,6 +336,8 @@ async function init() {
   $("cf-id").value = s.cf_id;
   $("cf-secret").value = s.cf_secret;
   targets = s.targets;
+  $("delay").value = s.delay;
+  showDelay(s.delay);
   applyMode(s.mode);
   applyTheme(s.theme);
   api.prepare();
@@ -339,6 +371,8 @@ $("pair-code").addEventListener("keydown", (e) => {
 $("speaker-dialog").addEventListener("close", cancelPairing);
 ["addresses", "cf-id", "cf-secret"].forEach((id) => $(id).addEventListener("input", saveSoon));
 $("device").addEventListener("change", saveSoon);
+$("delay").addEventListener("input", () => showDelay($("delay").value));
+$("delay").addEventListener("change", delayLetGo);
 $("advanced-toggle").addEventListener("click", () => toggleAdvanced());
 $("choose").addEventListener("click", chooseSpeakers);
 $("go").addEventListener("click", onGo);

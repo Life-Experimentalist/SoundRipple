@@ -24,7 +24,8 @@
     <div class="row card-head">
       <h2>Send through</h2>
       <div class="segment" id="mode" role="group" aria-label="Send through">
-        <button type="button" data-mode="direct" aria-pressed="true">This PC</button>
+        <button type="button" data-mode="auto" aria-pressed="true">Auto</button>
+        <button type="button" data-mode="direct" aria-pressed="false">This PC</button>
         <button type="button" data-mode="relay" aria-pressed="false">Relay</button>
       </div>
     </div>
@@ -68,11 +69,21 @@
     <p class="help" id="speakers-help"></p>
     <p class="help" id="speakers-note" hidden></p>
   </section>
+
+  <section class="card live">
+    <div class="row">
+      <h2><label for="delay">Delay</label></h2>
+      <output class="badge" id="delay-value" for="delay">200 ms</output>
+    </div>
+    <input type="range" id="delay" min="100" max="2000" step="50" value="200">
+    <p class="help">Higher means fewer stutters but the sound lags more. Below 200 is untested. Changing it while casting causes a gap of a couple of seconds.</p>
+  </section>
 </main>
 
 <footer>
   <button type="button" class="btn primary" id="go" disabled>Start casting</button>
   <div class="status" id="status"><span class="dot" id="dot"></span><span id="status-text">Starting</span></div>
+  <p class="path" id="path" aria-live="polite" hidden></p>
   <div class="meter" aria-hidden="true"><div id="meter"></div></div>
 </footer>
 

@@ -9,7 +9,7 @@ import pytest
 import api as api_module
 import client
 import engine as engine_module
-from test_client import FakeSource
+from test_client import FakeSource, wait_until
 
 
 @pytest.fixture(autouse=True)
@@ -132,3 +132,40 @@ def test_closing_does_not_start_an_engine_that_never_ran(tmp_path):
     e = engine_module.Engine(str(tmp_path / "credentials.json"))
     e.drain()
     assert e._thread is None
+
+
+def test_the_real_relay_takes_the_delay_on_connect_and_while_playing(tmp_path, monkeypatch):
+    delays = []
+
+    async def resolve(self, names):
+        return [(n, FakeConf()) for n in names]
+
+    async def play(self, reader, name, conf, after=None):
+        delays.append(reader.delay_ms)
+        while await reader.read(65536):
+            pass
+
+    monkeypatch.setattr(engine_module.relay.Relay, "resolve", resolve)
+    monkeypatch.setattr(engine_module.relay.Relay, "_play", play)
+    a = api_module.Api(str(tmp_path / "settings.json"), source_factory=lambda device: FakeSource(),
+                       local_engine=engine_module.Engine(str(tmp_path / "credentials.json")))
+    try:
+        assert a.start({"mode": "direct", "targets": ["Kitchen"], "delay": 350}) == ""
+        assert wait_until(lambda: delays == [350])
+        a.set_delay(900)
+        assert wait_until(lambda: delays == [350, 900])  # the relay restarted the session with it
+    finally:
+        a.shutdown()
+
+
+def test_looking_for_the_real_relay_while_it_scans_and_with_a_wrong_token(tmp_path, monkeypatch):
+    async def slow(*args, **kwargs):
+        await asyncio.sleep(1)
+        return []
+
+    monkeypatch.setattr(engine_module.relay.pyatv, "scan", slow)
+    monkeypatch.setattr(client, "CONNECT_TIMEOUT", 0.3)
+    address = engine_module.Engine(str(tmp_path / "credentials.json")).address()
+    assert client.find_relay([address]) == (address, None)
+    found, error = client.find_relay([address.split("token=")[0] + "token=guess"])
+    assert found is None and "rejected the token" in error

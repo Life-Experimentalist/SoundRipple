@@ -13,6 +13,8 @@ import engine
 VERSION = "1.7"
 NOT_CASTING = "Not casting"
 NO_SPEAKER_CHOSEN = "Choose at least one speaker first"
+LOOKING = "Looking for the relay"
+ROUTE_KEYS = ("mode", "addresses", "cf_id", "cf_secret")  # what decides where sound goes
 
 
 class Api:
@@ -29,6 +31,9 @@ class Api:
         self._meter = 0.0
         self._title_bar = title_bar
         self._lock = threading.Lock()
+        self._path = ""           # auto mode: which way sound goes, for the page
+        self._cast_route = None   # (via, addresses, cf_id, cf_secret) of the cast
+        self._closing = False
 
     # Startup
 
@@ -56,12 +61,15 @@ class Api:
         merged = dict(self._settings)
         for key, default in client.DEFAULT_SETTINGS.items():
             value = values.get(key, merged[key]) if isinstance(values, dict) else merged[key]
-            if isinstance(value, type(default)):
+            if type(value) is type(default):  # exact, so True does not pass for a number
                 merged[key] = value.strip() if isinstance(value, str) and key != "addresses" else value
+        merged["delay"] = client.clean_delay(merged["delay"])
         if merged["theme"] not in client.THEMES:
             merged["theme"] = "system"
         if merged["mode"] not in client.MODES:
             merged["mode"] = self._settings["mode"]
+        if any(merged[key] != self._settings[key] for key in ROUTE_KEYS):
+            self._path = ""
         self._settings = merged
         try:
             client.save_settings(merged, self._file)
@@ -69,27 +77,69 @@ class Api:
             return False
         return True
 
+    def set_delay(self, delay):
+        """The delay slider was let go. Save it and hand it to a running cast.
+        Returns the value in use."""
+        with self._lock:
+            self.save_settings({"delay": delay})
+            if self._streamer and self._streamer.running:
+                self._streamer.set_delay(self._settings["delay"])
+            return self._settings["delay"]
+
+    # Which way the sound goes
+
+    def _decide(self, mode, addresses, cf_id, cf_secret):
+        """Returns (via, answering relay address, error text). via is "relay" or
+        "direct". Only auto mode looks on the network, and it sets the path line."""
+        if mode != "auto":
+            return mode, None, ""
+        found, error, why = None, None, "no relay address is set"
+        relays = client.split_addresses(addresses)
+        if relays:
+            why = "no relay answered"
+            error = client.check_addresses(relays)
+            if not error:
+                found, error = client.find_relay(relays, cf_id, cf_secret)
+        if error:
+            self._path = ""
+            return "", None, error
+        if found:
+            self._path = f"Using the relay at {client.host_of(found)}"
+            return "relay", found, ""
+        self._path = f"Using This PC ({why})"
+        return "direct", None, ""
+
     # Speakers
 
     def prepare(self):
-        """In "This PC" mode, start the engine early so it has found the speakers
-        by the time someone asks for the list."""
-        if self._settings["mode"] == "direct":
+        """When this PC will be the sender, start the engine early so it has found
+        the speakers by the time someone asks for the list."""
+        mode = self._settings["mode"]
+        if mode == "direct" or (mode == "auto" and not self._settings["addresses"].strip()):
             try:
                 self._engine.address()
             except RuntimeError:
                 pass  # choosing speakers or starting reports it
 
     def fetch_speakers(self, addresses, cf_id="", cf_secret="", mode=""):
-        """Ask the relay, or this PC's own engine, which speakers it sees.
+        """Ask the relay, or this PC's own engine, which speakers it sees. "via"
+        in the answer says which of the two was asked.
         Blocks for a few seconds, so call it with await."""
-        if (mode or self._settings["mode"]) == "direct":
+        if self._streamer and self._streamer.running:
+            via, relays, cf_id, cf_secret = self._cast_route  # no new decision mid-cast
+        else:
+            addresses, cf_id, cf_secret = addresses or "", cf_id or "", cf_secret or ""
+            via, answering, error = self._decide(mode or self._settings["mode"], addresses, cf_id, cf_secret)
+            if error:
+                return {"devices": None, "error": error, "via": via}
+            relays = [answering] if answering else client.split_addresses(addresses)
+        if via == "direct":
             try:
-                addresses, cf_id, cf_secret = self._engine.address(), "", ""
+                relays, cf_id, cf_secret = [self._engine.address()], "", ""
             except RuntimeError as exc:
-                return {"devices": None, "error": str(exc)}
-        found, error = client.fetch_devices(client.split_addresses(addresses or ""), cf_id or "", cf_secret or "")
-        return {"devices": found, "error": error}
+                return {"devices": None, "error": str(exc), "via": via}
+        found, error = client.fetch_devices(relays, cf_id, cf_secret)
+        return {"devices": found, "error": error, "via": via}
 
     # Pairing (this PC's engine only; a separate relay is paired where it runs)
 
@@ -121,9 +171,15 @@ class Api:
                 return ""
             self.save_settings(values)
             s = self._settings
-            cf_id, cf_secret, label = s["cf_id"], s["cf_secret"], ""
-            if s["mode"] == "direct":
-                addresses, cf_id, cf_secret = [], "", ""
+            if s["mode"] == "auto":
+                self._message = (LOOKING, False)
+            via, answering, error = self._decide(s["mode"], s["addresses"], s["cf_id"], s["cf_secret"])
+            addresses, cf_id, cf_secret, label = [], "", "", ""
+            if via == "relay":
+                addresses = client.split_addresses(s["addresses"])
+                cf_id, cf_secret = s["cf_id"], s["cf_secret"]
+                error = client.check_addresses(addresses)
+            elif via == "direct":
                 error = "" if s["targets"] else NO_SPEAKER_CHOSEN
                 if not error:
                     try:
@@ -131,17 +187,20 @@ class Api:
                         label = ", ".join(s["targets"])
                     except RuntimeError as exc:
                         error = str(exc)
-            else:
-                addresses = client.split_addresses(s["addresses"])
-                error = client.check_addresses(addresses)
+            if self._closing:
+                return ""  # the window closed while we were looking
             if error:
                 self._message = (error, True)
                 return error
             self._message = None
             self._meter = 0.0
             self._stopping = False
+            # For listing speakers during the cast, the relay that answered goes first.
+            listing = sorted(addresses, key=lambda a: a != answering)
+            self._cast_route = (via, listing, cf_id, cf_secret)
             self._streamer = client.Streamer(addresses, s["targets"], cf_id, cf_secret,
-                                             source=self._source_factory(s["device"]), label=label)
+                                             source=self._source_factory(s["device"]), label=label,
+                                             delay=s["delay"])
             self._streamer.start()
             return ""
 
@@ -178,10 +237,11 @@ class Api:
         else:
             state = "connecting"
         return {"text": text, "state": state, "running": running, "stopping": self._stopping,
-                "level": round(self._meter if running else 0.0, 1)}
+                "level": round(self._meter if running else 0.0, 1), "path": self._path}
 
     def shutdown(self):
         """Called when the window closes."""
+        self._closing = True
         if self._streamer:
             self._streamer.stop(wait=1)
         self._engine.drain()
