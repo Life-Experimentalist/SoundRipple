@@ -1,0 +1,369 @@
+"""AudioBridge relay: phone audio in over WebSocket, AirPlay out to speakers.
+
+Protocol: the client opens ws://host:PORT/?token=SECRET and sends binary
+frames of raw 16 bit little endian PCM, 44100 Hz, 2 channels. Any number of
+clients can stay connected. A speaker belongs to whichever client most recently
+started playing sound on it; a client that stays silent for a few seconds, or
+disconnects, gives its speakers back (the AirPlay session ends, freeing them
+for other uses). Clients using different speakers do not affect each other.
+
+When it changes, the relay tells each client, as a JSON text frame, which of its
+speakers it cannot reach right now:
+{"type": "speakers", "taken": [names in use by another client],
+ "unreachable": [names whose AirPlay session failed, being retried]}
+Both lists empty means everything is back to normal.
+
+The client may add one or more &target=NAME parameters (a device name, IP
+address or id) to choose which AirPlay receivers play; with none, the relay's
+own --target defaults are used. GET /devices?token=SECRET returns the
+receivers found on the network as JSON, for a client to offer as a choice.
+
+Run:  python relay.py --target "Entertainment Room" --token SECRET
+      python relay.py --list
+"""
+import argparse
+import asyncio
+import hmac
+import json
+import logging
+import os
+import time
+from array import array
+from http import HTTPStatus
+from urllib.parse import parse_qs, urlsplit
+
+import pyatv
+from pyatv.const import Protocol
+from websockets.asyncio.server import serve
+
+import live_pcm
+
+log = logging.getLogger("relay")
+
+
+def _speakers(found):
+    """Keep AirPlay audio receivers (HomePods, Apple TVs, AirPlay speakers)."""
+    return [d for d in found if d.get_service(Protocol.RAOP) is not None]
+
+
+class Client:
+    def __init__(self, websocket, label):
+        self.websocket = websocket
+        self.label = label
+        self.last_audible = float("-inf")  # loop time of the last non-silent audio
+
+
+class Slot:
+    """What is playing on one speaker right now."""
+    def __init__(self, owner, reader, task):
+        self.owner = owner
+        self.reader = reader
+        self.task = task
+
+
+class Relay:
+    SCAN_MAX_AGE = 20      # seconds a scan result is reused
+    SILENCE_LEVEL = 50     # peak below this (of 32768) counts as silence
+    IDLE_S = 4.0           # silent this long and a client gives up its speakers
+    RECLAIM_GAP_S = 1.0    # silent this long and playing again counts as a fresh start
+    RETRY_S = 5.0          # wait after a failed AirPlay session before trying that speaker again
+    KEEP_S = 600           # a speaker one scan misses stays known this long
+    REFRESH_S = 90         # background rescan interval, keeps the known speakers current
+    RESCANS = 4            # scans tried before a requested speaker counts as not found
+
+    def __init__(self, default_targets, token, volume=None, credentials=None):
+        self.volume = volume
+        self.credentials = credentials or {}  # device id -> pairing credentials
+        self.default_targets = default_targets
+        self.token = token
+        self.slots = {}      # device id -> Slot
+        self.closing = {}    # device id -> task of a released session that may still be closing
+        self.retry_at = {}   # device id -> loop time before which a failed speaker is left alone
+        self.failed = set()  # device ids whose last session failed and has not recovered
+        self.seen = {}       # device id -> (config, when a scan last found it)
+        self.devices = []    # pyatv configs known now
+        self.scanned_at = 0.0
+        self.scan_lock = asyncio.Lock()
+
+    async def scan(self, force=False):
+        async with self.scan_lock:
+            if not force and self.devices and time.monotonic() - self.scanned_at < self.SCAN_MAX_AGE:
+                return self.devices
+            loop = asyncio.get_running_loop()
+            found = _speakers(await pyatv.scan(loop, timeout=5))
+            now = time.monotonic()
+            for d in found:
+                saved = self.credentials.get(d.identifier)
+                if saved:
+                    d.set_credentials(Protocol.RAOP, saved["credentials"])
+                self.seen[d.identifier] = (d, now)
+            # mDNS scans sometimes miss a receiver that is still there.
+            self.devices = [d for d, at in self.seen.values() if at == now or now - at < self.KEEP_S]
+            self.scanned_at = now
+            log.info("Found %d AirPlay receivers: %s", len(found),
+                     ", ".join(d.name for d in found))
+            return self.devices
+
+    def _match(self, wanted):
+        """A device by name (any case), IP address or identifier."""
+        w = wanted.strip().lower()
+        for d in self.devices:
+            ids = [d.identifier.lower()] + [i.lower() for i in d.all_identifiers]
+            if w == d.name.lower() or w == str(d.address) or w in ids:
+                return d
+        return None
+
+    async def resolve(self, wanted_names):
+        """Turn requested names into device configs, rescanning while one is unknown."""
+        if not self.devices:
+            await self.scan()
+        found = {n: self._match(n) for n in wanted_names}
+        for _ in range(self.RESCANS):
+            if all(found.values()):
+                break
+            await self.scan(force=True)
+            found = {n: self._match(n) for n in wanted_names}
+        for n, d in found.items():
+            if d is None:
+                log.error("AirPlay target not found: %s", n)
+        return [(n, d) for n, d in found.items() if d is not None]
+
+    async def _connect(self, conf):
+        """Connect using the cached scan result, rescanning if that fails."""
+        loop = asyncio.get_running_loop()
+        try:
+            return await asyncio.wait_for(pyatv.connect(conf, loop), timeout=8)
+        except Exception as ex:
+            log.info("Cached target %s failed (%s), rescanning", conf.name, ex)
+        await self.scan(force=True)
+        fresh = self._match(conf.identifier)
+        if fresh is None:
+            return None
+        return await pyatv.connect(fresh, loop)
+
+    async def _play(self, reader, name, conf, after=None):
+        if after is not None:
+            await asyncio.gather(after, return_exceptions=True)  # let the previous session close first
+        try:
+            atv = await self._connect(conf)
+            if atv is None:
+                return
+            try:
+                log.info("Streaming to %s", name)
+                self.failed.discard(conf.identifier)
+                await atv.stream.stream_file(reader, volume=self.volume)
+            finally:
+                atv.close()
+                log.info("Stopped streaming to %s", name)
+        except Exception:
+            log.exception("Playback to %s failed", name)
+
+    def _token_ok(self, query):
+        supplied = (query.get("token") or [""])[0]
+        return hmac.compare_digest(supplied, self.token)
+
+    async def process_request(self, connection, request):
+        """Plain HTTP: GET /devices lists the receivers; everything else is the WebSocket."""
+        parts = urlsplit(request.path)
+        if parts.path != "/devices":
+            return None
+        query = parse_qs(parts.query)
+        if not self._token_ok(query):
+            return connection.respond(HTTPStatus.UNAUTHORIZED, "bad token\n")
+        devices = await self.scan(force="refresh" in query)
+        body = json.dumps([
+            {"name": d.name, "address": str(d.address), "id": d.identifier,
+             "model": d.device_info.raw_model or ""}
+            for d in sorted(devices, key=lambda d: d.name.lower())
+        ])
+        response = connection.respond(HTTPStatus.OK, body)
+        response.headers["Content-Type"] = "application/json"
+        return response
+
+    def _claim(self, client, name, conf):
+        """Make this client the one playing on a speaker. The previous player is cut off first."""
+        old = self.slots.get(conf.identifier)
+        after = self.closing.pop(conf.identifier, None)
+        if old is not None:
+            old.reader.feed_eof()
+            after = old.task
+            log.info("%s taken from %s by %s", name, old.owner.label, client.label)
+        reader = asyncio.StreamReader()
+        task = asyncio.create_task(self._play(reader, name, conf, after))
+        self.slots[conf.identifier] = Slot(client, reader, task)
+
+    def _release(self, identifier):
+        slot = self.slots.pop(identifier, None)
+        if slot is not None:
+            slot.reader.feed_eof()
+            self.closing[identifier] = slot.task
+            return slot.task
+        return None
+
+    def _reap(self, identifier):
+        """Drop a session that ended by itself. Takeover and release remove their
+        slot first, so a finished task still listed here means the speaker failed."""
+        slot = self.slots.get(identifier)
+        if slot is not None and slot.task.done():
+            del self.slots[identifier]
+            self.failed.add(identifier)
+            self.retry_at[identifier] = asyncio.get_running_loop().time() + self.RETRY_S
+            log.warning("Session on %s ended unexpectedly, retrying in %.0f s", identifier, self.RETRY_S)
+
+    def _status(self, client, targets):
+        taken = [n for n, c in targets
+                 if c.identifier in self.slots and self.slots[c.identifier].owner is not client]
+        unreachable = [n for n, c in targets if c.identifier in self.failed and n not in taken]
+        return taken, unreachable
+
+    async def janitor(self):
+        """Free speakers whose player has been silent for a while, so another client can have them."""
+        while True:
+            await asyncio.sleep(1)
+            now = asyncio.get_running_loop().time()
+            for ident, slot in list(self.slots.items()):
+                if slot.task.done():
+                    self._reap(ident)
+                elif now - slot.owner.last_audible > self.IDLE_S:
+                    log.info("%s idle, freeing speaker", slot.owner.label)
+                    self._release(ident)
+
+    async def refresher(self):
+        """Discovery misses speakers now and then, so keep looking while idle too."""
+        while True:
+            await asyncio.sleep(self.REFRESH_S)
+            try:
+                await self.scan(force=True)
+            except Exception:
+                log.exception("Background scan failed")
+
+    async def handler(self, websocket):
+        query = parse_qs(urlsplit(websocket.request.path).query)
+        if not self._token_ok(query):
+            await websocket.close(code=4401, reason="bad token")
+            return
+        wanted = query.get("target") or self.default_targets
+        label = "%s:%s" % tuple(websocket.remote_address[:2]) if websocket.remote_address else "client"
+        log.info("Client connected: %s, targets: %s", label, wanted)
+
+        targets = await self.resolve(wanted) if wanted else []
+        if not targets:
+            await websocket.close(code=4404, reason="no matching speaker")
+            return
+
+        client = Client(websocket, label)
+        loop = asyncio.get_running_loop()
+        told = ([], [])
+        total = 0
+        peak = 0
+        last = loop.time()
+        # Debug aid: set AUDIOBRIDGE_DUMP to a file path to keep the raw PCM received.
+        dump_path = os.environ.get("AUDIOBRIDGE_DUMP")
+        dump = open(dump_path, "wb") if dump_path else None
+        try:
+            async for message in websocket:
+                if not isinstance(message, bytes):
+                    continue
+                if dump:
+                    dump.write(message)
+                total += len(message)
+                samples = array("h")
+                samples.frombytes(message[: len(message) // 2 * 2])
+                level = 0
+                if samples:
+                    sparse = samples[::4]
+                    level = max(max(sparse), -min(sparse))
+                    peak = max(peak, level)
+                now = loop.time()
+                for _, conf in targets:
+                    self._reap(conf.identifier)
+                if level >= self.SILENCE_LEVEL:
+                    # A client that just started playing takes the speakers. One that has been
+                    # playing all along and lost them waits until they are free again.
+                    fresh = now - client.last_audible > self.RECLAIM_GAP_S
+                    client.last_audible = now
+                    for name, conf in targets:
+                        if now < self.retry_at.get(conf.identifier, 0):
+                            continue
+                        slot = self.slots.get(conf.identifier)
+                        if slot is None or (slot.owner is not client and (fresh or now - slot.owner.last_audible > self.IDLE_S)):
+                            self._claim(client, name, conf)
+                for _, conf in targets:
+                    slot = self.slots.get(conf.identifier)
+                    if slot is not None and slot.owner is client:
+                        slot.reader.feed_data(message)
+                status = self._status(client, targets)
+                if status != told:
+                    told = status
+                    await websocket.send(json.dumps({"type": "speakers", "taken": status[0], "unreachable": status[1]}))
+                if now - last >= 2:
+                    log.info("%s: %d bytes so far, peak level %d%% over last 2s",
+                             label, total, peak * 100 // 32768)
+                    peak = 0
+                    last = now
+        except Exception as ex:  # connection dropped
+            log.info("Client error: %s", ex)
+        finally:
+            if dump:
+                dump.close()
+            tasks = [t for t in (self._release(conf.identifier) for _, conf in targets
+                                 if getattr(self.slots.get(conf.identifier), "owner", None) is client) if t]
+            await asyncio.gather(*tasks)
+            log.info("Client disconnected: %s", label)
+
+
+def load_credentials(path):
+    """Pairing credentials saved by pair.py, keyed by device id. Missing file means none."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {}
+
+
+async def list_devices():
+    found = _speakers(await pyatv.scan(asyncio.get_running_loop(), timeout=5))
+    if not found:
+        print("No AirPlay receivers found. Is this machine on the same network as the speakers?")
+    for d in sorted(found, key=lambda d: d.name.lower()):
+        print(f"{d.name}\t{d.address}\t{d.device_info.raw_model or ''}\t{d.identifier}")
+
+
+async def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--target", action="append", default=[],
+                    help="AirPlay receiver (name, IP or id) used when a client names none; repeat for several")
+    ap.add_argument("--list", action="store_true", help="show the AirPlay receivers found and exit")
+    ap.add_argument("--host", default="0.0.0.0")
+    ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--volume", type=float, default=None,
+                    help="speaker volume 1-100 set when streaming starts (default: leave as is)")
+    ap.add_argument("--latency-ms", type=int, default=200,
+                    help="playout delay announced to the speaker (default 200; pyatv uses 1500)")
+    ap.add_argument("--buffer-ms", type=int, default=150,
+                    help="most audio the relay keeps queued, older is dropped (default 150)")
+    ap.add_argument("--prebuffer-ms", type=int, default=80,
+                    help="audio collected before playback starts (default 80)")
+    ap.add_argument("--credentials", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "credentials.json"),
+                    help="pairing credentials saved by pair.py, for receivers that ask for a code")
+    ap.add_argument("--token", default=os.environ.get("AUDIOBRIDGE_TOKEN"))
+    args = ap.parse_args()
+    if args.list:
+        await list_devices()
+        return
+    if not args.token:
+        raise SystemExit("Set --token or AUDIOBRIDGE_TOKEN")
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    live_pcm.enable(args.latency_ms, args.buffer_ms, args.prebuffer_ms)
+    relay = Relay(args.target, args.token, args.volume, load_credentials(args.credentials))
+    await relay.scan()
+    background = [asyncio.create_task(relay.janitor()), asyncio.create_task(relay.refresher())]
+    async with serve(relay.handler, args.host, args.port, max_size=2**20, close_timeout=2,
+                     process_request=relay.process_request):
+        log.info("Listening on %s:%d", args.host, args.port)
+        await asyncio.Future()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

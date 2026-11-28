@@ -1,0 +1,157 @@
+"""Live raw PCM audio source for pyatv's RAOP/AirPlay streamer.
+
+The phone sends 16 bit little endian PCM at the rate and channel count the
+AirPlay session asks for (44100 Hz stereo). Data arrives in an
+asyncio.StreamReader. If the stream runs dry we play silence so the HomePod
+session stays alive; when the sender disconnects (EOF) and the buffer is
+empty the stream ends cleanly.
+"""
+import asyncio
+import logging
+import sys
+import time
+from array import array
+
+import pyatv.protocols.raop as raop
+from pyatv.protocols.raop.audio_source import AudioSource
+from pyatv.support.metadata import EMPTY_METADATA
+
+log = logging.getLogger("relay")
+
+# Cap on buffered audio: anything older is dropped, so this is also the most
+# delay the relay itself can add. Set with enable(buffer_ms=...).
+MAX_BUFFER_SECONDS = 0.15
+# Audio to collect before playback starts, and again after any under-run.
+PREBUFFER_SECONDS = 0.08
+
+
+def _to_network_order(data):
+    """AirPlay wants 16 bit samples big endian; pyatv's own sources swap too."""
+    samples = array("h", data)
+    if sys.byteorder == "little":
+        samples.byteswap()
+    return samples.tobytes()
+
+
+class LivePcmSource(AudioSource):
+    def __init__(self, reader, sample_rate, channels, sample_size):
+        self._reader = reader
+        self._rate = sample_rate
+        self._channels = channels
+        self._size = sample_size
+        self._buf = bytearray()
+        self._eof = False
+        self._data = asyncio.Event()
+        self._primed = False
+        self._prebuffer = int(sample_rate * channels * sample_size * PREBUFFER_SECONDS)
+        self._underruns = 0
+        self._dropped = 0
+        self._reads = 0
+        self._last_log = time.monotonic()
+        log.info("AirPlay negotiated: %d Hz, %d channels, %d bytes per sample",
+                 sample_rate, channels, sample_size)
+        self._pump_task = asyncio.ensure_future(self._pump())
+
+    async def _pump(self):
+        limit = int(self._rate * self._channels * self._size * MAX_BUFFER_SECONDS) // 4 * 4
+        try:
+            while True:
+                chunk = await self._reader.read(16384)
+                if not chunk:
+                    break
+                self._buf += chunk
+                if len(self._buf) > limit:
+                    # Drop the oldest audio to stay close to live.
+                    self._dropped += len(self._buf) - limit
+                    del self._buf[: len(self._buf) - limit]
+                self._data.set()
+        finally:
+            self._eof = True
+            self._data.set()
+
+    async def close(self):
+        self._pump_task.cancel()
+
+    async def readframes(self, nframes):
+        need = nframes * self._channels * self._size
+        self._reads += 1
+        now = time.monotonic()
+        if now - self._last_log >= 2:
+            log.info("Source: %d reads, %d under-runs, %d bytes dropped, buffer %d bytes",
+                     self._reads, self._underruns, self._dropped, len(self._buf))
+            self._last_log = now
+        if len(self._buf) < need and not self._eof:
+            self._data.clear()
+            try:
+                await asyncio.wait_for(self._data.wait(), timeout=0.02)
+            except asyncio.TimeoutError:
+                pass
+        if not self._primed:
+            # Hold back until a cushion is built so network jitter does not cause gaps.
+            if len(self._buf) >= self._prebuffer or self._eof:
+                self._primed = True
+            else:
+                return bytes(need)
+        if len(self._buf) >= need:
+            out = bytes(self._buf[:need])
+            del self._buf[:need]
+            return _to_network_order(out)
+        if self._eof:
+            if not self._buf:
+                return AudioSource.NO_FRAMES
+            out = bytes(self._buf[: len(self._buf) // 2 * 2])
+            self._buf.clear()
+            return _to_network_order(out)
+        # Under-run: play silence for this packet and keep the session alive.
+        self._underruns += 1
+        self._primed = False
+        return bytes(need)
+
+    async def get_metadata(self):
+        return EMPTY_METADATA
+
+    @property
+    def sample_rate(self):
+        return self._rate
+
+    @property
+    def channels(self):
+        return self._channels
+
+    @property
+    def sample_size(self):
+        return self._size
+
+    @property
+    def duration(self):
+        return 0
+
+
+async def _open_live_source(source, sample_rate, channels, sample_size):
+    return LivePcmSource(source, sample_rate, channels, sample_size)
+
+
+def enable(latency_ms=None, buffer_ms=None, prebuffer_ms=None):
+    """Make atv.stream.stream_file(StreamReader) read raw PCM from the reader.
+
+    latency_ms overrides the playout delay pyatv announces to the receiver
+    (pyatv's default is 1500 ms; this relay defaults to 200 ms, set in relay.py).
+    Lower means less delay but less room for network jitter.
+    """
+    global MAX_BUFFER_SECONDS, PREBUFFER_SECONDS
+    if buffer_ms is not None:
+        MAX_BUFFER_SECONDS = buffer_ms / 1000
+    if prebuffer_ms is not None:
+        PREBUFFER_SECONDS = prebuffer_ms / 1000
+    raop.open_source = _open_live_source
+    if latency_ms is not None:
+        from pyatv.protocols.raop.protocols import StreamContext
+
+        original_reset = StreamContext.reset
+
+        def reset(self):
+            original_reset(self)
+            self.latency = int(self.sample_rate * latency_ms / 1000)
+            log.info("Playout latency set to %d ms (%d frames)", latency_ms, self.latency)
+
+        StreamContext.reset = reset

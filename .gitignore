@@ -1,0 +1,27 @@
+# secrets
+credentials.json
+relay.env
+tunnel.json
+cloudflared.yml
+pair_pin.txt
+settings.json
+
+# captured audio and logs
+*.pcm
+*.wav
+*.log
+*.err
+*.out
+
+# build output and environments
+.venv/
+__pycache__/
+.pytest_cache/
+build/
+dist/
+.gradle/
+local.properties
+
+# local tooling
+.remember/
+spike/

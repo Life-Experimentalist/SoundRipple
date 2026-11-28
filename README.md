@@ -1,0 +1,87 @@
+# AudioBridge
+
+Play your phone's or PC's sound on AirPlay speakers (HomePods, Apple TV, other AirPlay receivers) without an Apple device in the chain.
+
+```
+phone / PC  --WebSocket, raw audio-->  relay  --AirPlay-->  speakers
+```
+
+The relay is a small Python program. It can run on any machine that is on the same network as the speakers: a Raspberry Pi, a mini PC, a NAS, a home server, or the PC you are casting from. The phone or PC only needs to reach the relay's address.
+
+## Pieces
+
+- `relay/`: the relay (Python 3.11 or newer, uses pyatv).
+- `android/`: Android app (Android 10 or newer). Captures other apps' audio with the system capture API.
+- `windows/`: Windows app, sends what the PC is playing.
+- `deploy/install.sh`: installs the relay as a service on a Debian or Ubuntu machine.
+
+## Run the relay
+
+```bash
+cd relay
+uv run python relay.py --list                       # show the AirPlay speakers on the network
+uv run python relay.py --target "Living Room" --token CHOOSE_A_LONG_SECRET
+```
+
+Useful options: `--target` (repeat for several speakers; used when a client does not pick any), `--volume 20`, `--port 8765`, `--latency-ms 200`. The token can also be set with `AUDIOBRIDGE_TOKEN`.
+
+Some receivers, an Apple TV for example, refuse a stream until you pair once with a code shown on their screen:
+
+```bash
+uv run python pair.py "Receiver name" airplay
+```
+
+Type the code into `pair_pin.txt` next to `pair.py` when the TV shows it. The result is saved in `relay/credentials.json`. Keep that file private. Changing the Apple TV's AirPlay setting to allow anyone on the same network avoids pairing.
+
+### As a service
+
+On a Debian or Ubuntu machine:
+
+```bash
+bash deploy/install.sh --target "Living Room" --volume 20
+```
+
+It creates `~/audiobridge`, a Python environment, a generated token in `relay.env` and a systemd service named `audiobridge`. The token is printed at the end. Add `--user` to install it as a user service, which needs no `sudo` (the script tells you if one `sudo` command is still needed to keep it running after logout).
+
+## Use the apps
+
+Give the app the relay's address, one per line, tried in order:
+
+```
+ws://192.168.1.50:8765/?token=YOUR_TOKEN
+ws://relay.your-tailnet.ts.net:8765/?token=YOUR_TOKEN
+```
+
+Put the address on your home network first. At home it answers straight away. Away from home it fails fast and the next line is tried, which can be any route that reaches the relay (see below, private routes recommended). The app does not care how the address works, only that it is `ws://` or `wss://`.
+
+The Speakers button asks the relay which AirPlay receivers it sees and lets you tick any number. With none ticked the relay's own `--target` speakers play.
+
+Several phones and PCs can be connected to one relay at once. A speaker plays for whichever device most recently started playing sound on it. A device that stays silent for a few seconds hands its speakers back, and devices using different speakers never affect each other. A device that was already playing when another one took over waits until the speaker is free, then takes it again. The app says so while this lasts, and also when the relay cannot reach a speaker and is retrying.
+
+AirPlay discovery sometimes misses a speaker for a moment. The relay scans again before giving up and remembers speakers it saw in the last 10 minutes.
+
+## Reaching the relay from outside
+
+Only the WebSocket needs to travel between networks. The AirPlay traffic stays on the relay's home network.
+
+Keep the relay private: reach it over your own network, so there is nothing on the public internet for anyone to probe.
+
+- Tailscale or Headscale on the relay machine and on the phone or PC: use the relay's tailnet name or address.
+- WireGuard, ZeroTier or another VPN into your home network.
+- A Cloudflare WARP private network: a Cloudflare Tunnel that routes the relay's private IP address to your enrolled WARP devices, with no public hostname. Check that your WARP split tunnel settings send that address through WARP.
+
+Android runs one VPN at a time, so pick the one the phone can keep on when you are away.
+
+A public hostname or a port forward also works, but then the token is the only thing between the internet and your speakers, so it is not recommended. If you do it anyway, use `wss://`, a long random token and access control in front (the apps accept a Cloudflare Access client ID and secret).
+
+Plain `ws://` is not encrypted. Over a VPN the VPN encrypts it. On your home network, anyone who can watch that traffic can read the token and the audio.
+
+## Latency
+
+AirPlay receivers buffer on their own, so a floor of roughly a quarter of a second remains. The relay announces 200 ms, keeps at most 150 ms queued and waits for 80 ms of audio before starting. All three can be changed (`--latency-ms`, `--buffer-ms`, `--prebuffer-ms`).
+
+## Limits
+
+- Several speakers play at once but are not sample-accurate with each other.
+- Some apps mark their audio as not capturable. Android then delivers silence for them.
+- The phone's own speaker keeps playing unless you silence it (the app has a switch for this).
