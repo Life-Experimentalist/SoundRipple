@@ -43,6 +43,15 @@ bash deploy/install.sh --target "Living Room" --volume 20
 
 It creates `~/audiobridge`, a Python environment, a generated token in `relay.env` and a systemd service named `audiobridge`. The token is printed at the end. Add `--user` to install it as a user service, which needs no `sudo` (the script tells you if one `sudo` command is still needed to keep it running after logout).
 
+### If the relay machine has a firewall
+
+A firewall that drops incoming traffic by default will stop the relay, and the symptoms are an app that times out or speakers that go missing. `deploy/install.sh` does not change the firewall. Allow:
+
+- TCP on the relay port (8765 unless you changed it) from the devices that cast to it.
+- UDP from your speakers. AirPlay speakers send timing and control packets back to ports that are picked at random for each session, and some discovery replies also arrive on random ports. Limit the rule to your home network.
+
+Test from a second device. A check run on the relay machine itself goes around the firewall. These UDP rules come from how pyatv opens its ports and have not been tried behind a firewall yet.
+
 ## Use the apps
 
 Give the app the relay's address, one per line, tried in order:
