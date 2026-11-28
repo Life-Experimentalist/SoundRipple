@@ -26,12 +26,16 @@ import com.google.android.material.button.MaterialButtonToggleGroup;
 import com.google.android.material.color.DynamicColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
+import com.google.android.material.slider.Slider;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
 import okhttp3.HttpUrl;
@@ -47,6 +51,9 @@ public class MainActivity extends AppCompatActivity {
     private Button startButton, appButton, speakerButton;
     private TextView statusView, appHelp, speakerHelp;
     private MaterialSwitch muteSwitch;
+    private Slider delaySlider;
+    private TextView delayLabel;
+    private boolean delayTouched;
     private final OkHttpClient http = new OkHttpClient.Builder()
             .connectTimeout(4, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
@@ -56,7 +63,7 @@ public class MainActivity extends AppCompatActivity {
     private final Runnable poll = new Runnable() {
         @Override
         public void run() {
-            statusView.setText(CaptureService.status);
+            statusView.setText(CaptureService.running ? CaptureService.status : idleStatus());
             startButton.setText(CaptureService.running ? "Stop" : "Start casting");
             handler.postDelayed(this, 500);
         }
@@ -64,7 +71,7 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onCreate(Bundle state) {
-        prefs = getSharedPreferences("audiobridge", MODE_PRIVATE);
+        prefs = getSharedPreferences(CaptureService.PREFS, MODE_PRIVATE);
         // Colours follow the wallpaper on Android 12 and newer, the seed colours before that.
         DynamicColors.applyToActivityIfAvailable(this);
         AppCompatDelegate.setDefaultNightMode(nightMode(prefs.getInt("theme", 0)));
@@ -130,9 +137,74 @@ public class MainActivity extends AppCompatActivity {
         muteSwitch = findViewById(R.id.muteSwitch);
         muteSwitch.setChecked(prefs.getBoolean("mute", false));
 
+        delaySlider = findViewById(R.id.delaySlider);
+        delayLabel = findViewById(R.id.delayLabel);
+        delaySlider.addOnChangeListener((slider, value, fromUser) -> {
+            delayLabel.setText("Delay: " + sliderDelay() + " ms");
+            if (fromUser) {
+                // Accessibility and key changes come without touch callbacks. Posted, because
+                // a touch can move the thumb just before it reports that tracking started.
+                slider.post(() -> {
+                    if (!delayTouched) {
+                        saveDelay();
+                    }
+                });
+            }
+        });
+        delaySlider.addOnSliderTouchListener(new Slider.OnSliderTouchListener() {
+            @Override
+            public void onStartTrackingTouch(Slider slider) {
+                delayTouched = true;
+            }
+
+            @Override
+            public void onStopTrackingTouch(Slider slider) {
+                delayTouched = false;
+                saveDelay();
+            }
+        });
+        int delay = prefs.getInt(CaptureService.PREF_DELAY, CaptureService.DEFAULT_DELAY_MS);
+        delaySlider.setValue(delay);
+        delayLabel.setText("Delay: " + delay + " ms");
+
         startButton = findViewById(R.id.startButton);
         startButton.setOnClickListener(v -> onButton());
         statusView = findViewById(R.id.statusView);
+    }
+
+    /** The slider rounded to its 50 ms steps: accessibility services can set any number. */
+    private int sliderDelay() {
+        return Math.round(delaySlider.getValue() / 50) * 50;
+    }
+
+    /** Remember a changed delay and hand it to a running cast. */
+    private void saveDelay() {
+        int ms = sliderDelay();
+        if (ms == prefs.getInt(CaptureService.PREF_DELAY, CaptureService.DEFAULT_DELAY_MS)) {
+            return;
+        }
+        prefs.edit().putInt(CaptureService.PREF_DELAY, ms).apply();
+        if (CaptureService.running) {
+            startService(new Intent(this, CaptureService.class)
+                    .setAction(CaptureService.ACTION_DELAY)
+                    .putExtra(CaptureService.EXTRA_DELAY, ms));
+        }
+    }
+
+    /** What to show while nothing is being cast: why the last cast ended, if it is known. */
+    private String idleStatus() {
+        // Still set although nothing runs: shutdown() never got to run.
+        if (prefs.getBoolean(CaptureService.PREF_CASTING, false)) {
+            return "The app was closed while casting. Last known to be running "
+                    + when(prefs.getLong(CaptureService.PREF_ALIVE_TIME, 0)) + ".";
+        }
+        String reason = prefs.getString(CaptureService.PREF_STOP_REASON, "");
+        return reason.isEmpty() ? CaptureService.status
+                : "Stopped " + when(prefs.getLong(CaptureService.PREF_STOP_TIME, 0)) + ": " + reason;
+    }
+
+    private static String when(long time) {
+        return new SimpleDateFormat("d MMM HH:mm", Locale.getDefault()).format(new Date(time));
     }
 
     private static int nightMode(int choice) {
