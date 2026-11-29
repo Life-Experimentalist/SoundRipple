@@ -90,6 +90,14 @@ def test_a_finished_tour_is_remembered_through_later_saves(tmp_path):
     assert client.load_settings(str(tmp_path / "settings.json"))["tour_seen"] is True
 
 
+def test_chosen_speaker_models_are_kept_for_their_pictures(tmp_path):
+    a = make_api(tmp_path)
+    a.save_settings({"targets": ["K"], "target_models": {"K": "AppleTV14,1"}})
+    a.save_settings({"target_models": "not a map"})
+    saved = client.load_settings(str(tmp_path / "settings.json"))
+    assert saved["target_models"] == {"K": "AppleTV14,1"}
+
+
 def test_save_settings_ignores_wrong_types_and_unknown_keys(tmp_path):
     a = make_api(tmp_path)
     a.save_settings({"addresses": "ws://a", "targets": "not a list", "theme": "purple", "extra": 1, "device": " D "})

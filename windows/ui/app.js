@@ -4,6 +4,8 @@ const $ = (id) => document.getElementById(id);
 let api = null;
 let state = null;          // from api.get_state()
 let targets = [];          // chosen speaker names; for a relay, empty means the relay default
+let targetModels = {};     // model code of each chosen speaker, so its picture survives a restart
+let foundModels = {};      // the same, for every speaker in the latest list
 let mode = "auto";         // "direct": this PC sends AirPlay itself, "relay": a relay does, "auto": either
 let pairing = null;        // the speaker row being paired
 let theme = "system";
@@ -20,6 +22,7 @@ function values() {
     cf_id: $("cf-id").value.trim(),
     cf_secret: $("cf-secret").value.trim(),
     targets: targets,
+    target_models: targetModels,
     device: picked === "" ? "" : picked,
     theme: theme,
     delay: Number($("delay").value),
@@ -125,10 +128,16 @@ function showTargets() {
     return;
   }
   targets.forEach((name) => {
-    const b = document.createElement("span");
-    b.className = "badge info";
-    b.textContent = name;
-    box.appendChild(b);
+    const kind = deviceKind({ model: targetModels[name] });
+    const chosen = el("span", "chosen");
+    chosen.title = kind.label;
+    const icon = el("img", "");
+    icon.src = "devices/" + kind.icon + ".svg";
+    icon.alt = "";
+    icon.width = 34;
+    icon.height = 34;
+    chosen.append(icon, el("span", "", name));
+    box.appendChild(chosen);
   });
 }
 
@@ -236,6 +245,14 @@ function speakerTile(row, via) {
 function openDialog(devices, via) {
   $("speaker-default").hidden = via !== "relay";
   const known = devices.map((d) => d.name);
+  foundModels = Object.fromEntries(devices.map((d) => [d.name, d.model || ""]));
+  // speakers chosen before their model was saved get their picture as soon as they are listed
+  const learned = targets.filter((t) => foundModels[t] && targetModels[t] !== foundModels[t]);
+  if (learned.length) {
+    learned.forEach((t) => (targetModels[t] = foundModels[t]));
+    showTargets();
+    saveSoon();
+  }
   const rows = devices.map((d) => ({
     name: d.name,
     address: d.address,
@@ -243,7 +260,7 @@ function openDialog(devices, via) {
     needsPairing: d.pairing === "needed",
   }));
   targets.filter((t) => !known.includes(t)).forEach((t) =>
-    rows.push({ name: t, kind: { icon: "speaker", label: "" }, missing: true }));
+    rows.push({ name: t, kind: targetModels[t] ? deviceKind({ model: targetModels[t] }) : { icon: "speaker", label: "" }, missing: true }));
   $("speaker-list").replaceChildren(...rows.map((row) => speakerTile(row, via)));
   endPairing();
   pairNote("", false);
@@ -316,6 +333,7 @@ function closeDialog(result) {
   $("speaker-dialog").close();
   if (result === null) return;
   targets = result;
+  targetModels = Object.fromEntries(result.map((name) => [name, foundModels[name] || targetModels[name] || ""]));
   showTargets();
   saveSoon();
 }
@@ -385,6 +403,7 @@ async function init() {
   $("cf-id").value = s.cf_id;
   $("cf-secret").value = s.cf_secret;
   targets = s.targets;
+  targetModels = s.target_models;
   $("delay").value = s.delay;
   showDelay(s.delay);
   applyMode(s.mode);
