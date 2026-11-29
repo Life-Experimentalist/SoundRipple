@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.os.Build;
 import android.service.quicksettings.Tile;
 import android.service.quicksettings.TileService;
@@ -58,7 +59,9 @@ public class CastTile extends TileService {
                 break;
             case BLOCKED:
                 state = CaptureService.blocked == NetPolicy.Verdict.DATA_SAVER
-                        ? "Waiting: Data Saver" : "Waiting: mobile data";
+                        ? "Waiting: Data Saver"
+                        : CaptureService.blocked == NetPolicy.Verdict.NO_LOCAL_NETWORK
+                        ? "Waiting: no Wi-Fi" : "Waiting: mobile data";
                 break;
             default:
                 state = "Idle";
@@ -86,9 +89,9 @@ public class CastTile extends TileService {
     @SuppressLint("StartActivityAndCollapseDeprecated") // the old call is for Android 13 and older
     @SuppressWarnings("deprecation")
     private void openApp() {
-        // Without a relay address there is nothing to start, so just open the app.
-        boolean canStart = !getSharedPreferences(CaptureService.PREFS, Context.MODE_PRIVATE)
-                .getString("url", "").trim().isEmpty();
+        // A relay without an address leaves nothing to start, so just open the app.
+        SharedPreferences prefs = getSharedPreferences(CaptureService.PREFS, Context.MODE_PRIVATE);
+        boolean canStart = CaptureService.isDirect(prefs) || !prefs.getString("url", "").trim().isEmpty();
         Intent open = new Intent()
                 .setClassName(this, canStart ? MainActivity.START_ALIAS : MainActivity.class.getName())
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP

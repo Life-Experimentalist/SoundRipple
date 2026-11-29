@@ -40,6 +40,7 @@ import okhttp3.WebSocket;
 import okhttp3.WebSocketListener;
 import okio.ByteString;
 
+import java.net.Proxy;
 import java.net.SocketTimeoutException;
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -48,7 +49,8 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Captures the phone's media playback audio (AudioPlaybackCapture) and sends it
- * as raw 16 bit stereo 44100 Hz PCM over a WebSocket to the AudioBridge relay.
+ * as raw 16 bit stereo 44100 Hz PCM over a WebSocket to the AudioBridge relay, which in
+ * "This phone (no relay)" mode runs inside this app (DirectEngine).
  */
 public class CaptureService extends Service {
     public static final String ACTION_START = "app.audiobridge.START";
@@ -69,12 +71,16 @@ public class CaptureService extends Service {
     public static final String EXTRA_DELAY = "delay";
     /** The mobile data switch changed during a cast. */
     public static final String ACTION_NETWORK = "app.audiobridge.NETWORK";
+    /** "This phone (no relay)": no address is given, the app runs the relay itself. */
+    public static final String EXTRA_DIRECT = "direct";
 
     /** SharedPreferences file and keys that the activity uses too. */
     public static final String PREFS = "audiobridge";
     public static final String PREF_DELAY = "delay";
     /** The user allows casting on mobile data and metered Wi-Fi. Off by default. */
     public static final String PREF_MOBILE = "allowMobile";
+    /** Which connection the user chose, see isDirect(). */
+    public static final String PREF_DIRECT = "direct";
     public static final int DEFAULT_DELAY_MS = 200;
     /** True from the start of a cast until shutdown() runs. */
     public static final String PREF_CASTING = "casting";
@@ -83,6 +89,8 @@ public class CaptureService extends Service {
     public static final String PREF_STOP_TIME = "stopTime";
 
     private static final String TAG = "AudioBridge";
+    /** What the status calls the other end in "This phone (no relay)". */
+    private static final String OWN_ENGINE = "this phone's engine";
     private static final String CHANNEL = "audiobridge";
     private static final int CASTING_NOTIFICATION = 1;
     private static final int STOPPED_NOTIFICATION = 2;
@@ -142,6 +150,10 @@ public class CaptureService extends Service {
     private volatile String speakerNotice = "";
     /** Set by close code 4404 and kept over the following retries. */
     private volatile boolean speakerMissing = false;
+    /** "This phone (no relay)", and whether this cast is holding the engine for it. */
+    private boolean direct, engineHeld;
+    /** Counts the tries, so that an engine start that comes too late is ignored. */
+    private int attempt;
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
 
@@ -172,6 +184,11 @@ public class CaptureService extends Service {
     };
     private ConnectivityManager.NetworkCallback networkWatch, defaultNetworkWatch;
     private String shownNotification = "";
+
+    /** "This phone (no relay)". Until the user chooses, it is that unless a relay address is saved. */
+    static boolean isDirect(SharedPreferences prefs) {
+        return prefs.getBoolean(PREF_DIRECT, prefs.getString("url", "").trim().isEmpty());
+    }
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -217,9 +234,12 @@ public class CaptureService extends Service {
         startForeground(CASTING_NOTIFICATION, buildNotification("AudioBridge: starting", "Getting ready"),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
 
+        direct = intent.getBooleanExtra(EXTRA_DIRECT, false);
         // One relay address per line, tried in order (LAN first, then VPN or public ones).
         String raw = intent.getStringExtra(EXTRA_URL);
-        urls = raw == null || raw.trim().isEmpty() ? new String[0] : raw.trim().split("\\s+");
+        // In direct mode there is one, which connect() gets from the engine each time.
+        urls = direct ? new String[]{""}
+                : raw == null || raw.trim().isEmpty() ? new String[0] : raw.trim().split("\\s+");
         urlIndex = 0;
         String rawTargets = intent.getStringExtra(EXTRA_TARGETS);
         targets = rawTargets == null || rawTargets.trim().isEmpty()
@@ -229,8 +249,14 @@ public class CaptureService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        cfId = intent.getStringExtra(EXTRA_CF_ID);
-        cfSecret = intent.getStringExtra(EXTRA_CF_SECRET);
+        // The engine in this app has no default speakers.
+        if (direct && targets.length == 0) {
+            shutdown("No speaker chosen");
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        cfId = direct ? null : intent.getStringExtra(EXTRA_CF_ID);
+        cfSecret = direct ? null : intent.getStringExtra(EXTRA_CF_SECRET);
 
         MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
         final MediaProjection current = mpm.getMediaProjection(intent.getIntExtra(EXTRA_CODE, 0),
@@ -288,6 +314,10 @@ public class CaptureService extends Service {
                 .remove(PREF_STOP_REASON).remove(PREF_STOP_TIME).apply();
         getSystemService(NotificationManager.class).cancel(STOPPED_NOTIFICATION);
         acquireLocks();
+        if (direct) {
+            DirectEngine.hold(this);
+            engineHeld = true;
+        }
         blocked = NetPolicy.Verdict.ALLOWED;
         shownNotification = "";
         watchNetwork();
@@ -345,7 +375,7 @@ public class CaptureService extends Service {
         if (!running || !retry) {
             return;
         }
-        blocked = NetworkCheck.check(this);
+        blocked = checkNetwork();
         if (blocked != NetPolicy.Verdict.ALLOWED) {
             holdForNetwork();
             return;
@@ -355,8 +385,30 @@ public class CaptureService extends Service {
         if (downSince != 0) {
             tries++;
         }
-        final String url = urls[urlIndex];
-        final String where = hostOf(url);
+        final int mine = ++attempt;
+        if (!direct) {
+            open(urls[urlIndex], hostOf(urls[urlIndex]));
+            return;
+        }
+        showStatus("Starting the engine on this phone");
+        publish();
+        DirectEngine.start(this, (address, evidence) -> {
+            // Too late: stopped or put on hold meanwhile, or a newer try is under way.
+            if (mine != attempt || !running || !retry || blocked != NetPolicy.Verdict.ALLOWED) {
+                return;
+            }
+            if (address == null) {
+                // Trying again would fail the same way, so end the cast and say why.
+                shutdown(evidence);
+                notifyStopped(evidence);
+                stopSelf();
+                return;
+            }
+            open(address, OWN_ENGINE);
+        });
+    }
+
+    private void open(String url, final String where) {
         showStatus("Connecting to " + where);
         publish();
         // OkHttp reads ws:// and wss:// as http:// and https://; the chosen speakers go in
@@ -379,7 +431,9 @@ public class CaptureService extends Service {
         }
         // The callbacks that change state are handed to the main thread. connect() runs there
         // too, so "socket" is set by then, and a socket dropped by shutdown() is ignored.
-        socket = client.newWebSocket(rb.build(), new WebSocketListener() {
+        // The engine is on this phone: a proxy set for the Wi-Fi must not see its address.
+        OkHttpClient used = direct ? client.newBuilder().proxy(Proxy.NO_PROXY).build() : client;
+        socket = used.newWebSocket(rb.build(), new WebSocketListener() {
             // The relay's close code. The close can still end in onFailure, when our reply is
             // stuck behind audio that the relay is no longer reading.
             private volatile int closeCode = 0;
@@ -436,7 +490,8 @@ public class CaptureService extends Service {
                     if (closeCode == 4401 || closeCode == 4404) {
                         closed(closeCode);
                     } else {
-                        failed(where, t.getMessage(), error);
+                        // The engine's address is made by the app, so only the kind is shown.
+                        failed(where, direct ? error : t.getMessage(), error);
                     }
                 });
             }
@@ -479,7 +534,8 @@ public class CaptureService extends Service {
             status = SPEAKER_MISSING;
             main.postDelayed(reconnect, SPEAKER_RETRY_MS);
         } else {
-            noteDrop(wasConnected, "relay closed the connection (code " + code + ")");
+            noteDrop(wasConnected,
+                    (direct ? "the engine" : "relay") + " closed the connection (code " + code + ")");
             speakerMissing = false;
             // Start again from the top of the list, the nearest address first.
             urlIndex = 0;
@@ -612,6 +668,10 @@ public class CaptureService extends Service {
     }
 
     private static String blockedText(NetPolicy.Verdict why) {
+        if (why == NetPolicy.Verdict.NO_LOCAL_NETWORK) {
+            return "Waiting: this phone is not on Wi-Fi or Ethernet, which This phone (no relay) needs "
+                    + "to reach the speakers. Casting resumes by itself once it is.";
+        }
         return why == NetPolicy.Verdict.DATA_SAVER
                 ? "Waiting: Data Saver restricts AudioBridge on this network, so nothing is sent. "
                         + "Casting resumes by itself on Wi-Fi that is not metered, or when Data Saver allows it."
@@ -670,12 +730,16 @@ public class CaptureService extends Service {
         networkWatch = defaultNetworkWatch = null;
     }
 
+    private NetPolicy.Verdict checkNetwork() {
+        return direct ? NetworkCheck.checkDirect(this) : NetworkCheck.check(this);
+    }
+
     /** On a network change or a switch change: stop sending, or carry on. */
     private void recheckNetwork() {
         if (!running || !retry) {
             return;
         }
-        NetPolicy.Verdict now = NetworkCheck.check(this);
+        NetPolicy.Verdict now = checkNetwork();
         if (now == blocked) {
             return;
         }
@@ -721,6 +785,10 @@ public class CaptureService extends Service {
             phase = Phase.WAITING;
             title = "AudioBridge: not casting";
             text = "The relay rejected the token. Press Stop, fix the address and start again.";
+        } else if (blocked == NetPolicy.Verdict.NO_LOCAL_NETWORK) {
+            phase = Phase.BLOCKED;
+            title = "AudioBridge: waiting for Wi-Fi";
+            text = "Nothing is sent. This phone (no relay) needs Wi-Fi or Ethernet.\nSpeakers: " + speakers;
         } else if (blocked != NetPolicy.Verdict.ALLOWED) {
             phase = Phase.BLOCKED;
             boolean saver = blocked == NetPolicy.Verdict.DATA_SAVER;
@@ -735,7 +803,7 @@ public class CaptureService extends Service {
             text = SPEAKER_MISSING + "\nSpeakers: " + speakers;
         } else if (!connected) {
             phase = Phase.WAITING;
-            title = "AudioBridge: waiting for the relay";
+            title = direct ? "AudioBridge: starting" : "AudioBridge: waiting for the relay";
             text = "Connecting. Speakers: " + speakers;
         } else {
             phase = Phase.CASTING;
@@ -845,6 +913,11 @@ public class CaptureService extends Service {
         if (ws != null) {
             ws.close(1000, "bye");
             socket = null;
+        }
+        if (engineHeld) {
+            // After the socket is closed: the engine then ends the speaker sessions properly.
+            engineHeld = false;
+            DirectEngine.release();
         }
         speakerNotice = "";
         if (record != null) {
