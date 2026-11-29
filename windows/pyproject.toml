@@ -1,6 +1,6 @@
 [project]
 name = "audiobridge-windows"
-version = "1.8.0"
+version = "1.9.0"
 description = "Windows client for AudioBridge: sends this PC's playback audio to the relay"
 requires-python = ">=3.12"
 dependencies = [

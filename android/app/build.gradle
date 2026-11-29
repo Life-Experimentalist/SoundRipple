@@ -10,8 +10,8 @@ android {
         applicationId 'app.audiobridge'
         minSdk 29          // AudioPlaybackCapture needs Android 10
         targetSdk 35
-        versionCode 8
-        versionName '1.8'
+        versionCode 9
+        versionName '1.9'
     }
 
     compileOptions {
