@@ -5,16 +5,19 @@ Play your phone's or PC's sound on AirPlay speakers (HomePods, Apple TV, other A
 ```
 phone / PC  --WebSocket, raw audio-->  relay  --AirPlay-->  speakers
 Windows PC ("This PC" mode)  ----------AirPlay----------->  speakers
+Android ("This phone" mode)  ----------AirPlay----------->  speakers
 ```
 
 The relay is a small Python program. It can run on any machine that is on the same network as the speakers: a Raspberry Pi, a mini PC, a NAS, a home server, or the PC you are casting from. The phone or PC only needs to reach the relay's address.
 
-The Android app needs a relay. The Windows app does not need a separate one when the PC is on the same network as the speakers: its This PC mode runs the relay code inside the app (see [windows/README.md](windows/README.md)). It can also use a separate relay: in its default Auto mode it uses your relay when one answers and This PC otherwise.
+Neither app needs a separate relay when it is on the same network as the speakers: each can run the relay code inside itself. The Windows app calls this This PC mode (see [windows/README.md](windows/README.md)). It can also use a separate relay: in its default Auto mode it uses your relay when one answers and This PC otherwise. The Android app calls it This phone (no relay).
+
+This phone mode is new and has only been compiled. It has never run on a phone, so treat it as untested. Its Python code was tried on a PC with the same pyatv version, without playing to a speaker. It runs the relay code inside the app with Python ([Chaquopy](https://chaquo.com/chaquopy/)) and an older pyatv (0.16.1) than the relay uses, and the relay inside it only listens to the phone itself. The phone has to be on the same Wi-Fi or Ethernet network as the speakers. A speaker that needs pairing, as some Apple TVs do, is listed but cannot be picked yet; HomePods need no pairing. The Speakers button shows whether Python and pyatv started, how many speakers were found, and any error. A new install with no relay address starts in this mode, and one with a saved relay stays on Relay. Adding it made the APK about 40 MB (1.9 as released is about 13 MB), and the app now installs only on 64-bit ARM phones, whichever mode you use. Building it needs Python 3.13 on the build machine and a network connection.
 
 ## Pieces
 
 - `relay/`: the relay (Python 3.11 or newer, uses pyatv).
-- `android/`: Android app (Android 10 or newer). Captures other apps' audio with the system capture API.
+- `android/`: Android app (Android 10 or newer, 64-bit ARM). Captures other apps' audio with the system capture API and sends it through a relay or straight to the speakers.
 - `windows/`: Windows app, sends what the PC is playing, straight to the speakers or through a relay.
 - `deploy/install.sh`: installs the relay as a service on a Debian or Ubuntu machine.
 
@@ -61,7 +64,7 @@ Test from a second device. A check run on the relay machine itself goes around t
 
 ## Use the apps
 
-This section is about casting through a relay. For the Windows app without a separate one, see [windows/README.md](windows/README.md).
+This section is about casting through a relay. For the Android app without one, see This phone mode near the top. For the Windows app without one, see [windows/README.md](windows/README.md).
 
 Give the app the relay's address, one per line, tried in order:
 
@@ -76,7 +79,7 @@ The Speakers button asks the relay which AirPlay receivers it sees and lets you 
 
 Several phones and PCs can be connected to one relay at once, and the relay decides who plays on each speaker. A device that starts playing gets a free speaker straight away, and also one whose device has been silent for a few seconds. A speaker that someone else is playing on moves only after about three seconds of continuous sound from the new device, so a notification or a short ding does not cut off your music. Gaps of up to a second still count as continuous. The new device is heard a couple of seconds after that, while the speaker connection is set up again. The device that lost the speaker does not take it back while it keeps playing. It gets it again when the other one has been silent for a few seconds, or, if you pause it and play again, after about three seconds of sound. A speaker stays connected through a pause, so playing again starts without a new connection, and if nobody plays for five minutes the relay lets it go. Devices using different speakers never affect each other. The app says when another device is playing on a speaker you chose, and also when the relay cannot reach a speaker and is retrying.
 
-This only works between devices that use the same relay. The Windows app's This PC mode runs its own relay inside the app, which does not know what another relay is doing.
+This only works between devices that use the same relay. The Windows app's This PC mode and the Android app's This phone mode each run their own relay inside the app, which does not know what another relay is doing.
 
 AirPlay discovery sometimes misses a speaker for a moment. The relay scans again before giving up and remembers speakers it saw in the last 10 minutes.
 
