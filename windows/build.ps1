@@ -1,5 +1,7 @@
 # Builds dist\AudioBridge.exe: one file, no console window.
 # The ui folder (HTML, CSS, JS) and pywebview are bundled into the exe.
+# PyInstaller's own modules are left out: they are GPL, and --collect-all webview pulls
+# them in through pywebview's build hook, which the app does not use when running.
 # Usage (from any folder):  powershell -File windows\build.ps1
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
@@ -7,6 +9,7 @@ Set-Location $PSScriptRoot
 uv run --with pyinstaller pyinstaller --noconfirm --clean --onefile --windowed `
     --name AudioBridge --distpath dist --workpath build --specpath build `
     --add-data "$PSScriptRoot\ui;ui" --collect-all webview `
+    --exclude-module PyInstaller --exclude-module webview.__pyinstaller `
     --icon "$PSScriptRoot\ui\icon.ico" `
     --paths "$PSScriptRoot\..\relay" `
     audiobridge_win.py
