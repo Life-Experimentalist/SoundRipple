@@ -103,3 +103,7 @@ A client can also choose its own delay, from 100 to 2000 ms, with `&delay=N` in 
 - Several speakers play at once but are not sample-accurate with each other.
 - Some apps mark their audio as not capturable. Android then delivers silence for them.
 - The phone's own speaker keeps playing unless you silence it (the app has a switch for this).
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE). The libraries AudioBridge uses keep their own licenses.
