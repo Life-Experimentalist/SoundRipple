@@ -80,6 +80,8 @@ This only works between devices that use the same relay. The Windows app's This 
 
 AirPlay discovery sometimes misses a speaker for a moment. The relay scans again before giving up and remembers speakers it saw in the last 10 minutes.
 
+On Android, nothing is sent over mobile data or metered Wi-Fi until you switch on "Allow casting on mobile data". If Data Saver restricts the app, the cast also waits on metered networks. A waiting cast says why and carries on by itself when the network is allowed. There is also a Quick Settings tile named AudioBridge, which you add from the panel's edit screen. It shows what the cast is doing, stops it with a tap (also from the lock screen), or opens the app to start one. Android still asks for screen capture permission at each start.
+
 ## Reaching the relay from outside
 
 Only the WebSocket needs to travel between networks. The AirPlay traffic stays on the relay's home network.
