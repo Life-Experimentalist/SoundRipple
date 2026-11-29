@@ -44,7 +44,9 @@ import java.net.Proxy;
 import java.net.SocketTimeoutException;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -627,9 +629,31 @@ public class CaptureService extends Service {
             if (!"speakers".equals(message.optString("type"))) {
                 return null;
             }
-            String taken = joinNames(message.getJSONArray("taken"));
+            // Speakers that closed this cast's session themselves. The key is left out when
+            // there are none, and older relays never send it. Its names are in "taken" too.
+            JSONArray outside = message.optJSONArray("outside");
+            if (outside == null) {
+                outside = new JSONArray();
+            }
+            Set<String> stopped = new HashSet<>();
+            for (int i = 0; i < outside.length(); i++) {
+                stopped.add(outside.getString(i));
+            }
+            JSONArray allTaken = message.getJSONArray("taken");
+            JSONArray others = new JSONArray();
+            for (int i = 0; i < allTaken.length(); i++) {
+                if (!stopped.contains(allTaken.getString(i))) {
+                    others.put(allTaken.getString(i));
+                }
+            }
+            String taken = joinNames(others);
             String unreachable = joinNames(message.getJSONArray("unreachable"));
-            String notice = taken.isEmpty() ? "" : "Another device is playing on " + taken;
+            String notice = outside.length() == 0 ? "" : joinNames(outside)
+                    + " stopped taking this audio, probably for another device. To take it back, "
+                    + "pause for 5 seconds and play again";
+            if (!taken.isEmpty()) {
+                notice += (notice.isEmpty() ? "" : "\n") + "Another device is playing on " + taken;
+            }
             if (!unreachable.isEmpty()) {
                 notice += (notice.isEmpty() ? "" : "\n") + "Cannot reach " + unreachable + ", retrying";
             }
