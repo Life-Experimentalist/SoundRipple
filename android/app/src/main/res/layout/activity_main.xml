@@ -63,6 +63,7 @@
 
         <!-- Relay -->
         <com.google.android.material.card.MaterialCardView
+            android:id="@+id/relayCard"
             style="?attr/materialCardViewFilledStyle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -149,6 +150,7 @@
 
         <!-- What to cast -->
         <com.google.android.material.card.MaterialCardView
+            android:id="@+id/appCard"
             style="?attr/materialCardViewFilledStyle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -166,12 +168,20 @@
                     android:text="What to cast"
                     android:textAppearance="?attr/textAppearanceTitleMedium" />
 
+                <LinearLayout
+                    android:id="@+id/appChosen"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="vertical" />
+
                 <Button
                     android:id="@+id/appButton"
                     style="?attr/materialButtonOutlinedStyle"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp" />
+                    android:layout_marginTop="4dp"
+                    android:text="Choose app" />
 
                 <TextView
                     android:id="@+id/appHelp"
@@ -185,6 +195,7 @@
 
         <!-- Speakers -->
         <com.google.android.material.card.MaterialCardView
+            android:id="@+id/speakerCard"
             style="?attr/materialCardViewFilledStyle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -202,12 +213,20 @@
                     android:text="Where it plays"
                     android:textAppearance="?attr/textAppearanceTitleMedium" />
 
+                <LinearLayout
+                    android:id="@+id/speakerChosen"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:orientation="vertical" />
+
                 <Button
                     android:id="@+id/speakerButton"
                     style="?attr/materialButtonOutlinedStyle"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp" />
+                    android:layout_marginTop="4dp"
+                    android:text="Choose speakers" />
 
                 <TextView
                     android:id="@+id/speakerHelp"
@@ -221,6 +240,7 @@
 
         <!-- Phone speaker -->
         <com.google.android.material.card.MaterialCardView
+            android:id="@+id/muteCard"
             style="?attr/materialCardViewFilledStyle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -250,6 +270,7 @@
 
         <!-- Mobile data -->
         <com.google.android.material.card.MaterialCardView
+            android:id="@+id/mobileCard"
             style="?attr/materialCardViewFilledStyle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -279,6 +300,7 @@
 
         <!-- Delay -->
         <com.google.android.material.card.MaterialCardView
+            android:id="@+id/delayCard"
             style="?attr/materialCardViewFilledStyle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

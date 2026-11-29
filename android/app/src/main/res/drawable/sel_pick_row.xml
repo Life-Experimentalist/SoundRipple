@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Press and keyboard focus highlight for a picker row. The insets match the row's padding,
+     so it lies on the tile. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:insetLeft="12dp"
+    android:insetTop="5dp"
+    android:insetRight="12dp"
+    android:insetBottom="5dp">
+    <ripple android:color="?attr/colorControlHighlight">
+        <item android:id="@android:id/mask">
+            <shape android:shape="rectangle">
+                <solid android:color="#FFFFFF" />
+                <corners android:radius="16dp" />
+            </shape>
+        </item>
+    </ripple>
+</inset>

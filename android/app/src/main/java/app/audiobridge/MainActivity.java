@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.drawable.Drawable;
@@ -16,8 +17,10 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
@@ -55,9 +58,11 @@ public class MainActivity extends AppCompatActivity {
     private static final int REQ_CAPTURE = 2;
     /** The manifest alias of this activity that the Quick Settings tile opens. */
     static final String START_ALIAS = "app.audiobridge.StartFromTile";
+    /** Speaker name to model code, kept so the main screen can draw each chosen speaker. */
+    private static final String PREF_MODELS = "target_models";
 
     private EditText urlField, cfIdField, cfSecretField;
-    private Button startButton, appButton, speakerButton;
+    private Button startButton;
     private TextView statusView, appHelp, speakerHelp;
     /** Why the last press of Start led nowhere; empty when there is nothing to say. */
     private String problem = "";
@@ -142,15 +147,13 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
-        appButton = findViewById(R.id.appButton);
         appHelp = findViewById(R.id.appHelp);
-        appButton.setOnClickListener(v -> pickApp());
-        updateAppButton();
+        findViewById(R.id.appButton).setOnClickListener(v -> pickApp());
+        showChosenApp();
 
-        speakerButton = findViewById(R.id.speakerButton);
         speakerHelp = findViewById(R.id.speakerHelp);
-        speakerButton.setOnClickListener(v -> pickSpeakers());
-        updateSpeakerButton();
+        findViewById(R.id.speakerButton).setOnClickListener(v -> pickSpeakers());
+        showChosenSpeakers();
 
         muteSwitch = findViewById(R.id.muteSwitch);
         muteSwitch.setChecked(prefs.getBoolean("mute", false));
@@ -322,19 +325,24 @@ public class MainActivity extends AppCompatActivity {
         super.onPause();
     }
 
-    private void updateAppButton() {
+    private void showChosenApp() {
+        PackageManager pm = getPackageManager();
         String pkg = prefs.getString("pkg", "");
         String label = "All apps";
+        Drawable icon = null;
         if (!pkg.isEmpty()) {
             try {
-                label = getPackageManager()
-                        .getApplicationLabel(getPackageManager().getApplicationInfo(pkg, 0)).toString();
+                ApplicationInfo info = pm.getApplicationInfo(pkg, 0);
+                label = pm.getApplicationLabel(info).toString();
+                icon = pm.getApplicationIcon(info);
             } catch (PackageManager.NameNotFoundException e) {
                 prefs.edit().remove("pkg").apply();
                 pkg = "";
             }
         }
-        appButton.setText(label);
+        ViewGroup box = findViewById(R.id.appChosen);
+        box.removeAllViews();
+        addChosen(box, icon != null ? icon : getDrawable(R.drawable.ic_all_apps), label);
         appHelp.setText(pkg.isEmpty()
                 ? "Everything on the phone that plays music, video or games is sent. Calls are never sent."
                 : "Only the sound of " + label + " is sent, the rest stays on the phone."
@@ -342,6 +350,13 @@ public class MainActivity extends AppCompatActivity {
                         + (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
                         ? " Android also asks what to share when you press Start: if you pick a "
                         + "different app there, that one is cast instead." : ""));
+    }
+
+    private void addChosen(ViewGroup box, Drawable picture, String name) {
+        View line = getLayoutInflater().inflate(R.layout.row_chosen, box, false);
+        ((ImageView) line.findViewById(R.id.chosenIcon)).setImageDrawable(picture);
+        ((TextView) line.findViewById(R.id.chosenName)).setText(name);
+        box.addView(line);
     }
 
     private List<String> savedTargets() {
@@ -354,12 +369,30 @@ public class MainActivity extends AppCompatActivity {
         return out;
     }
 
-    private void updateSpeakerButton() {
+    private JSONObject savedModels() {
+        try {
+            return new JSONObject(prefs.getString(PREF_MODELS, "{}"));
+        } catch (JSONException e) {
+            return new JSONObject();
+        }
+    }
+
+    private void showChosenSpeakers() {
         List<String> t = savedTargets();
-        speakerButton.setText(t.isEmpty() ? "Relay default" : String.join(", ", t));
+        ViewGroup box = findViewById(R.id.speakerChosen);
+        box.removeAllViews();
+        JSONObject models = savedModels();
+        if (t.isEmpty()) {
+            addChosen(box, getDrawable(R.drawable.ic_device_speaker), "Relay default");
+        }
+        for (String name : t) {
+            // With no saved model this is the plain speaker picture.
+            addChosen(box, getDrawable(DeviceKind.of(models.optString(name)).icon), name);
+        }
         speakerHelp.setText(t.isEmpty()
                 ? "Plays on the speakers the relay was started with (its --target setting). "
-                        + "Tap to see every AirPlay speaker the relay can find and choose your own."
+                        + "Tap Choose speakers to see every AirPlay speaker the relay can find and "
+                        + "pick your own."
                 : "Plays on exactly these. Choose several to play on all of them at once (they may drift "
                         + "slightly apart, since each speaker keeps its own clock). Pick Relay default to go back.");
     }
@@ -374,17 +407,24 @@ public class MainActivity extends AppCompatActivity {
         dialog.builder()
                 .setPositiveButton("Save", (d, w) -> {
                     StringBuilder sb = new StringBuilder();
+                    JSONObject models = new JSONObject();
                     for (PickerDialog.Row row : rows) {
                         if (row.checked) {
                             sb.append(row.key).append('\n');
+                            try {
+                                models.put(row.key, row.model);
+                            } catch (JSONException ignored) {
+                                // Only the picture on the main screen is lost.
+                            }
                         }
                     }
-                    prefs.edit().putString("targets", sb.toString()).apply();
-                    updateSpeakerButton();
+                    prefs.edit().putString("targets", sb.toString())
+                            .putString(PREF_MODELS, models.toString()).apply();
+                    showChosenSpeakers();
                 })
                 .setNeutralButton("Relay default", (d, w) -> {
-                    prefs.edit().putString("targets", "").apply();
-                    updateSpeakerButton();
+                    prefs.edit().putString("targets", "").remove(PREF_MODELS).apply();
+                    showChosenSpeakers();
                 })
                 .setNegativeButton("Cancel", null);
         picker = dialog;
@@ -461,6 +501,23 @@ public class MainActivity extends AppCompatActivity {
                     + "Discovery can miss a speaker for a moment, so trying again may help.", retry);
             return;
         }
+        // A saved speaker the relay did not list stays, ticked, or Save would drop it.
+        Set<String> listed = new HashSet<>();
+        for (PickerDialog.Row row : found) {
+            listed.add(row.key);
+        }
+        JSONObject models = savedModels();
+        for (String name : saved) {
+            if (listed.add(name)) {
+                PickerDialog.Row row = new PickerDialog.Row(name, name);
+                row.checked = true;
+                row.icon = getDrawable(R.drawable.ic_device_speaker);
+                row.faded = true;
+                row.model = models.optString(name);
+                row.status("Not found right now", PickerDialog.Tone.NEUTRAL);
+                found.add(row);
+            }
+        }
         rows.clear();
         rows.addAll(found);
         dialog.showRows("Found by the relay at " + relay + ". This phone sends sound to the relay, "
@@ -473,43 +530,32 @@ public class MainActivity extends AppCompatActivity {
         PickerDialog.Row row = new PickerDialog.Row(name, name);
         row.checked = saved.contains(name);
 
-        String model = o.optString("model_name", "");
-        if (model.isEmpty()) {
-            model = o.optString("model", "");
-        }
-        row.detail = model.isEmpty() ? "Model not reported" : model;
+        row.model = o.optString("model", "");
+        DeviceKind kind = DeviceKind.of(row.model);
+        row.icon = getDrawable(kind.icon);
+        String modelName = o.optString("model_name", "");
+        row.detail = modelName.isEmpty() ? kind.name : modelName;
+        row.address = o.optString("address", "");
 
-        String address = o.optString("address", "");
-        int port = o.optInt("port", 0);
-        row.route = address.isEmpty() ? "AirPlay, from the relay"
-                : "AirPlay, from the relay to " + address + (port > 0 ? ", port " + port : "");
-
-        List<String> tags = new ArrayList<>();
         if (o.optBoolean("default", false)) {
-            tags.add("Relay default speaker");
+            row.status("Relay default speaker", PickerDialog.Tone.NEUTRAL);
         }
         if (o.optBoolean("in_use", false)) {
             // This may well be this phone's own cast.
-            tags.add("In use through this relay");
+            row.status("In use through this relay", PickerDialog.Tone.NEUTRAL);
         }
-        row.tags = String.join("  ·  ", tags);
-
         switch (o.optString("pairing", "")) {
             case "needed":
-                row.note = "Needs pairing before it can play. Pairing is set up on the relay, "
-                        + "not in this app.";
-                row.warning = true;
+                row.status("Needs pairing on the relay", PickerDialog.Tone.WARN);
                 break;
             case "paired":
-                row.note = "Paired with the relay.";
+                row.status("Paired with the relay", PickerDialog.Tone.OK);
                 break;
             case "unsupported":
-                row.note = "The relay reports that pairing is unsupported or turned off for this "
-                        + "speaker. It may refuse to play.";
-                row.warning = true;
+                row.status("Pairing unsupported or off, may not play", PickerDialog.Tone.WARN);
                 break;
             case "none":
-                row.note = "The relay reports that no pairing is needed.";
+                row.status("No pairing needed", PickerDialog.Tone.NEUTRAL);
                 break;
             default:
                 break;
@@ -567,13 +613,14 @@ public class MainActivity extends AppCompatActivity {
                 }
                 PickerDialog.Row all = new PickerDialog.Row("", "All apps");
                 all.detail = "Everything that plays music, video or games";
+                all.icon = getDrawable(R.drawable.ic_all_apps);
                 all.checked = chosen.isEmpty();
                 boolean none = apps.isEmpty();
                 apps.add(0, all);
                 dialog.showRows(none ? "No other apps with a launcher icon were found." : "", apps, false,
                         row -> {
                             prefs.edit().putString("pkg", row.key).apply();
-                            updateAppButton();
+                            showChosenApp();
                             dialog.dismiss();
                         });
             });

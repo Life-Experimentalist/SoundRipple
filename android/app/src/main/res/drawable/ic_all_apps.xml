@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "All apps": four raised app tiles, drawn to sit beside the ic_device_* pictures. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <group android:translateX="32" android:translateY="57" android:scaleX="1" android:scaleY="0.16">
+        <path android:pathData="M-25 0A25 25 0 1 0 25 0A25 25 0 1 0 -25 0Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="radial" android:centerX="0" android:centerY="0" android:gradientRadius="25">
+                    <item android:offset="0" android:color="#73020617" />
+                    <item android:offset="0.55" android:color="#45020617" />
+                    <item android:offset="1" android:color="#00020617" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
+    <path android:pathData="M16 9H24C27 9 29 11 29 14V22C29 25 27 27 24 27H16C13 27 11 25 11 22V14C11 11 13 9 16 9Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="11" android:startY="9" android:endX="29" android:endY="27">
+                <item android:offset="0" android:color="#FF5EEAD4" />
+                <item android:offset="1" android:color="#FF0F766E" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M40 9H48C51 9 53 11 53 14V22C53 25 51 27 48 27H40C37 27 35 25 35 22V14C35 11 37 9 40 9Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="35" android:startY="9" android:endX="53" android:endY="27">
+                <item android:offset="0" android:color="#FF7DD3FC" />
+                <item android:offset="1" android:color="#FF0369A1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M16 33H24C27 33 29 35 29 38V46C29 49 27 51 24 51H16C13 51 11 49 11 46V38C11 35 13 33 16 33Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="11" android:startY="33" android:endX="29" android:endY="51">
+                <item android:offset="0" android:color="#FFFCD34D" />
+                <item android:offset="1" android:color="#FFB45309" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M40 33H48C51 33 53 35 53 38V46C53 49 51 51 48 51H40C37 51 35 49 35 46V38C35 35 37 33 40 33Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="35" android:startY="33" android:endX="53" android:endY="51">
+                <item android:offset="0" android:color="#FF94A3B8" />
+                <item android:offset="1" android:color="#FF334155" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Light catching the top edge of each tile. -->
+    <path
+        android:pathData="M13 13C13.5 11 15 10 17 10H23C25 10 26.5 11 27 13M37 13C37.5 11 39 10 41 10H47C49 10 50.5 11 51 13M13 37C13.5 35 15 34 17 34H23C25 34 26.5 35 27 37M37 37C37.5 35 39 34 41 34H47C49 34 50.5 35 51 37"
+        android:strokeColor="#8CFFFFFF"
+        android:strokeWidth="0.9"
+        android:strokeLineCap="round" />
+</vector>

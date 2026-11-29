@@ -76,8 +76,12 @@
         android:id="@+id/pickerList"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:divider="?attr/colorOutlineVariant"
-        android:dividerHeight="1dp"
+        android:clipToPadding="false"
+        android:divider="@null"
+        android:drawSelectorOnTop="true"
+        android:listSelector="@drawable/sel_pick_row"
+        android:paddingTop="3dp"
+        android:paddingBottom="3dp"
         android:scrollbars="vertical"
         android:visibility="gone" />
 </LinearLayout>
