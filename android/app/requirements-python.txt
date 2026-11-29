@@ -1,0 +1,40 @@
+# Python packages for direct mode. Installed with --no-deps (see build.gradle), so this
+# is the whole list. zeroconf is not here: build.gradle takes it from its source archive.
+#
+# pyatv 0.18.0 (what relay/ uses) needs pydantic 2 and a newer cryptography than exists
+# for Android, so the phone runs 0.16.1.
+pyatv==0.16.1
+pydantic==1.10.24
+# Same pin as relay/pyproject.toml: srptools 2.x changed its API and breaks pyatv's pairing.
+srptools==1.0.1
+
+# Native packages, built for Android by Chaquopy (https://chaquo.com/pypi-13.1/).
+cryptography==42.0.8
+cffi==1.17.1
+chaquopy-libffi==3.3
+miniaudio==1.61
+aiohttp==3.10.10
+multidict==6.1.0
+yarl==1.16.0
+frozenlist==1.4.1
+
+# Pure Python.
+pycparser==3.12
+aiohappyeyeballs==2.7.1
+aiosignal==1.4.0
+async-timeout==5.0.1
+attrs==26.1.0
+certifi==2026.11.20
+chacha20poly1305-reuseable==0.13.2
+charset-normalizer==3.5.3
+idna==3.20
+ifaddr==0.2.0
+propcache==0.5.4
+protobuf==7.36.2
+requests==2.34.2
+six==1.17.0
+tabulate==0.10.0
+tinytag==2.3.2
+typing-extensions==4.16.0
+urllib3==2.8.0
+websockets==17.4

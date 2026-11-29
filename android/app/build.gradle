@@ -1,5 +1,53 @@
 plugins {
     id 'com.android.application'
+    id 'com.chaquo.python'
+}
+
+// Python for direct mode: relay.py and live_pcm.py run inside the app. Both come from
+// ../relay at build time, so there is one copy of each.
+def relayPython = layout.buildDirectory.dir('generated/relayPython')
+def relaySources = tasks.register('copyRelayPython', Sync) {
+    from(file('../../relay')) { include 'relay.py', 'live_pcm.py' }
+    into relayPython
+}
+
+// zeroconf publishes no wheel that Chaquopy can install, and Chaquopy does not build
+// sdists from PyPI. Its .py files are the whole package without the optional Cython
+// speed-up, so they are taken from the pinned sdist.
+def zeroconfVersion = '0.154.0'
+def zeroconfUrl = 'https://files.pythonhosted.org/packages/d6/dd/b1eb6a87dc0376289fb78c13231c4702797da49dd0da062c5d46a4cff865/' +
+        "zeroconf-${zeroconfVersion}.tar.gz"
+def zeroconfSha256 = '830315497af9bbd75924c2218cd3b64f0bde0e808ee316aabb5d9288836c0c43'
+def zeroconfSdist = layout.buildDirectory.file("downloads/zeroconf-${zeroconfVersion}.tar.gz")
+def zeroconfDownload = tasks.register('downloadZeroconf') {
+    inputs.property 'sha256', zeroconfSha256
+    outputs.file zeroconfSdist
+    doLast {
+        def target = zeroconfSdist.get().asFile
+        target.parentFile.mkdirs()
+        new URL(zeroconfUrl).withInputStream { input -> target.withOutputStream { it << input } }
+        def got = java.security.MessageDigest.getInstance('SHA-256').digest(target.bytes).encodeHex().toString()
+        if (got != zeroconfSha256) {
+            target.delete()
+            throw new GradleException("zeroconf sdist has SHA-256 ${got}, expected ${zeroconfSha256}")
+        }
+    }
+}
+def zeroconfPython = layout.buildDirectory.dir('generated/zeroconfPython')
+def zeroconfSources = tasks.register('extractZeroconf', Sync) {
+    dependsOn zeroconfDownload
+    from({ tarTree(resources.gzip(zeroconfSdist.get().asFile)) }) {
+        include "zeroconf-${zeroconfVersion}/src/zeroconf/**/*.py"
+        include "zeroconf-${zeroconfVersion}/COPYING"
+        eachFile { copy ->
+            def parts = copy.relativePath.segments
+            // src/zeroconf/x.py becomes zeroconf/x.py, COPYING goes inside the package.
+            def kept = parts.length > 2 ? parts.drop(2) : (['zeroconf', 'COPYING'] as String[])
+            copy.relativePath = new RelativePath(true, kept as String[])
+        }
+        includeEmptyDirs = false
+    }
+    into zeroconfPython
 }
 
 android {
@@ -12,12 +60,36 @@ android {
         targetSdk 35
         versionCode 9
         versionName '1.9'
+        ndk { abiFilters 'arm64-v8a' }   // Python for direct mode is packaged for this one only
     }
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+}
+
+chaquopy {
+    defaultConfig {
+        // The build machine needs a Python of the same version (found as "py -3.13" or "python3.13").
+        version = '3.13'
+        pip {
+            // pyatv asks for packages Android does not have, so every package is listed by hand.
+            options '--no-deps'
+            install '-r', 'requirements-python.txt'
+        }
+    }
+    sourceSets {
+        main {
+            srcDir relayPython.get().asFile
+            srcDir zeroconfPython.get().asFile
+        }
+    }
+}
+
+// Chaquopy reads the two generated folders when it merges sources.
+tasks.matching { it.name ==~ /merge.*PythonSources/ }.configureEach {
+    dependsOn relaySources, zeroconfSources
 }
 
 dependencies {
