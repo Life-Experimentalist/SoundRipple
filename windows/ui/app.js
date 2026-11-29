@@ -13,6 +13,7 @@ let running = false;
 let starting = false;      // waiting for api.start, which may first look for the relay
 let delayTimer = null;
 let saveTimer = null;
+let speakersRev = 0;       // goes up when speakers are ticked in the tray menu
 
 function values() {
   const picked = $("device").value;
@@ -26,6 +27,8 @@ function values() {
     device: picked === "" ? "" : picked,
     theme: theme,
     delay: Number($("delay").value),
+    keep_in_tray: $("keep-in-tray").checked,
+    start_in_tray: $("start-in-tray").checked,
   };
 }
 
@@ -338,6 +341,25 @@ function closeDialog(result) {
   saveSoon();
 }
 
+// Tray
+
+// The tray menu ticks speakers too. Take its choice, or the next save would undo it.
+async function takeTraySpeakers() {
+  const saved = (await api.get_state()).settings;
+  targets = saved.targets;
+  targetModels = saved.target_models;
+  showTargets();
+}
+
+function showTrayOptions() {
+  $("start-in-tray").disabled = !$("keep-in-tray").checked;
+}
+
+function trayOptionChanged() {
+  showTrayOptions();
+  api.save_settings(values());  // at once: closing the window may be the next thing
+}
+
 // Delay: the label follows the slider, the value is sent once it is let go
 
 function showDelay(ms) {
@@ -358,6 +380,10 @@ function lock(on) {
 async function poll() {
   try {
     const s = await api.get_status();
+    if (s.speakers_rev !== speakersRev) {
+      speakersRev = s.speakers_rev;
+      await takeTraySpeakers();
+    }
     running = s.running;
     $("status-text").textContent = s.text;
     $("dot").className = "dot " + s.state;
@@ -406,6 +432,9 @@ async function init() {
   targetModels = s.target_models;
   $("delay").value = s.delay;
   showDelay(s.delay);
+  $("keep-in-tray").checked = s.keep_in_tray;
+  $("start-in-tray").checked = s.start_in_tray;
+  showTrayOptions();
   applyMode(s.mode);
   applyTheme(s.theme);
   api.prepare();
@@ -442,6 +471,7 @@ $("speaker-dialog").addEventListener("close", cancelPairing);
 $("speaker-list").addEventListener("change", showPicked);
 ["addresses", "cf-id", "cf-secret"].forEach((id) => $(id).addEventListener("input", saveSoon));
 $("device").addEventListener("change", saveSoon);
+["keep-in-tray", "start-in-tray"].forEach((id) => $(id).addEventListener("change", trayOptionChanged));
 $("delay").addEventListener("input", () => showDelay($("delay").value));
 $("delay").addEventListener("change", delayLetGo);
 $("advanced-toggle").addEventListener("click", () => toggleAdvanced());

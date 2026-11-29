@@ -16,6 +16,7 @@ The window is a local web page (the `ui` folder: HTML, CSS and JavaScript, no bu
 
 - `audiobridge_win.py`: starts the window.
 - `api.py`: what the page calls (start, stop, status, speakers, pairing, settings).
+- `tray.py`: the tray icon, its menu, and what closing the window does.
 - `engine.py`: this PC sending. Runs the relay inside the app and handles pairing.
 - `client.py`: the network side (addresses, reconnect, speakers fetch, settings file).
 - `capture.py`: WASAPI loopback capture and resampling.
@@ -102,13 +103,26 @@ A free speaker, or one whose client has been silent for a few seconds, is yours 
 
 Audio is captured before the Windows volume control, so the Windows volume slider does not change how loud the speakers are. Use the speakers' own volume.
 
+## Tray icon
+
+While the app is open it has an icon next to the clock (Windows may keep it behind the arrow there). Pointing at it shows the status. A left click opens the window. A right click gives a menu with the status, Start or Stop casting, a tick for each speaker, Open AudioBridge and Quit.
+
+The speakers in the menu are the ones from the last list the app fetched, plus any that are chosen. Press "Choose speakers" in the window once to fill it. They can only be changed while nothing is casting. Start casting in the menu uses the saved settings, and opens the window if it cannot start.
+
+Two settings under "This app", both off at first:
+
+- **Keep running in the tray when the window is closed.** Close then hides the window and a cast carries on. Quit in the tray menu ends the app.
+- **Start minimised to tray.** The app opens with only the icon. It needs the first setting.
+
+AudioBridge does not start itself when you sign in to Windows.
+
 ## Closing the window
 
-Closing the window stops casting. When this PC is the sender, the app first waits, for up to 3 seconds, for its AirPlay sessions to end.
+Unless the first setting above is on, closing the window stops casting and ends the app. Quit in the tray menu does the same, and so do signing out, shutting down and ending the app from Task Manager, whatever the settings say. When this PC is the sender, the app first waits, for up to 3 seconds, for its AirPlay sessions to end.
 
 ## Settings
 
-Saved to `%APPDATA%\AudioBridge\settings.json`: the mode, addresses, Cloudflare id and secret, chosen speakers, audio source, delay and colour theme. A delay outside 100 to 2000 or between two steps is corrected to an allowed value, and one that is not a number becomes 200. The chosen speakers are one list shared by all modes. The file is plain text, so treat it as private. Apple TV pairing credentials are in `credentials.json` in the same folder.
+Saved to `%APPDATA%\AudioBridge\settings.json`: the mode, addresses, Cloudflare id and secret, chosen speakers, audio source, delay, colour theme, the two tray settings and the last speaker list (for the tray menu). A delay outside 100 to 2000 or between two steps is corrected to an allowed value, and one that is not a number becomes 200. The chosen speakers are one list shared by all modes. The file is plain text, so treat it as private. Apple TV pairing credentials are in `credentials.json` in the same folder.
 
 ## Version
 

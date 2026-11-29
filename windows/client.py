@@ -395,7 +395,9 @@ def settings_path():
 
 
 DEFAULT_SETTINGS = {"mode": "auto", "addresses": "", "cf_id": "", "cf_secret": "", "targets": [],
-                    "target_models": {}, "device": "", "theme": "system", "delay": DEFAULT_DELAY, "tour_seen": False}
+                    "target_models": {}, "device": "", "theme": "system", "delay": DEFAULT_DELAY, "tour_seen": False,
+                    "keep_in_tray": False, "start_in_tray": False,
+                    "known_speakers": {}}  # name: model, from the last speaker list, for the tray menu
 THEMES = ("system", "light", "dark")
 # auto: a relay when one answers, else this PC. direct: this PC sends AirPlay itself.
 MODES = ("auto", "direct", "relay")

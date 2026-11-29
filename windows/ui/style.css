@@ -90,6 +90,10 @@ main {
 input[type="range"] { width: 100%; margin: 10px 0 0; accent-color: var(--brand); cursor: pointer; }
 .card .row h2 { margin: 0; }
 
+.option { display: flex; align-items: center; gap: 10px; margin-top: 10px; cursor: pointer; }
+.option:has(input:disabled) { color: var(--subtle); cursor: default; }
+.option input:disabled { cursor: default; opacity: 0.5; }
+
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 label.field { display: block; font-weight: 500; margin: 12px 0 6px; }
 label.field:first-child { margin-top: 0; }

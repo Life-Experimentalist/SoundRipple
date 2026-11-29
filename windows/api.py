@@ -31,6 +31,9 @@ class Api:
         self._meter = 0.0
         self._title_bar = title_bar
         self._lock = threading.Lock()
+        self._save_lock = threading.RLock()  # the page and the tray both save; only ever held briefly
+        self._starting = False    # inside start(), which may spend seconds looking
+        self._speakers_rev = 0    # counts speaker ticks made in the tray, so the page can follow
         self._path = ""           # auto mode: which way sound goes, for the page
         self._cast_route = None   # (via, addresses, cf_id, cf_secret) of the cast
         self._closing = False
@@ -58,6 +61,10 @@ class Api:
 
     def save_settings(self, values):
         """Keep the known keys of a settings dict, with the right types, and write the file."""
+        with self._save_lock:
+            return self._merge_settings(values)
+
+    def _merge_settings(self, values):
         merged = dict(self._settings)
         for key, default in client.DEFAULT_SETTINGS.items():
             value = values.get(key, merged[key]) if isinstance(values, dict) else merged[key]
@@ -139,6 +146,8 @@ class Api:
             except RuntimeError as exc:
                 return {"devices": None, "error": str(exc), "via": via}
         found, error = client.fetch_devices(relays, cf_id, cf_secret)
+        if found:  # an empty list is more likely a missed scan than no speakers at all
+            self.save_settings({"known_speakers": {d["name"]: d.get("model") or "" for d in found}})
         return {"devices": found, "error": error, "via": via}
 
     # Pairing (this PC's engine only; a separate relay is paired where it runs)
@@ -169,40 +178,47 @@ class Api:
         with self._lock:
             if self._streamer and self._streamer.running:
                 return ""
-            self.save_settings(values)
-            s = self._settings
-            if s["mode"] == "auto":
-                self._message = (LOOKING, False)
-            via, answering, error = self._decide(s["mode"], s["addresses"], s["cf_id"], s["cf_secret"])
-            addresses, cf_id, cf_secret, label = [], "", "", ""
-            if via == "relay":
-                addresses = client.split_addresses(s["addresses"])
-                cf_id, cf_secret = s["cf_id"], s["cf_secret"]
-                error = client.check_addresses(addresses)
-            elif via == "direct":
-                error = "" if s["targets"] else NO_SPEAKER_CHOSEN
-                if not error:
-                    try:
-                        addresses = [self._engine.address()]
-                        label = ", ".join(s["targets"])
-                    except RuntimeError as exc:
-                        error = str(exc)
-            if self._closing:
-                return ""  # the window closed while we were looking
-            if error:
-                self._message = (error, True)
-                return error
-            self._message = None
-            self._meter = 0.0
-            self._stopping = False
-            # For listing speakers during the cast, the relay that answered goes first.
-            listing = sorted(addresses, key=lambda a: a != answering)
-            self._cast_route = (via, listing, cf_id, cf_secret)
-            self._streamer = client.Streamer(addresses, s["targets"], cf_id, cf_secret,
-                                             source=self._source_factory(s["device"]), label=label,
-                                             delay=s["delay"])
-            self._streamer.start()
-            return ""
+            self._starting = True
+            try:
+                return self._start(values)
+            finally:
+                self._starting = False
+
+    def _start(self, values):
+        self.save_settings(values)
+        s = self._settings
+        if s["mode"] == "auto":
+            self._message = (LOOKING, False)
+        via, answering, error = self._decide(s["mode"], s["addresses"], s["cf_id"], s["cf_secret"])
+        addresses, cf_id, cf_secret, label = [], "", "", ""
+        if via == "relay":
+            addresses = client.split_addresses(s["addresses"])
+            cf_id, cf_secret = s["cf_id"], s["cf_secret"]
+            error = client.check_addresses(addresses)
+        elif via == "direct":
+            error = "" if s["targets"] else NO_SPEAKER_CHOSEN
+            if not error:
+                try:
+                    addresses = [self._engine.address()]
+                    label = ", ".join(s["targets"])
+                except RuntimeError as exc:
+                    error = str(exc)
+        if self._closing:
+            return ""  # the window closed while we were looking
+        if error:
+            self._message = (error, True)
+            return error
+        self._message = None
+        self._meter = 0.0
+        self._stopping = False
+        # For listing speakers during the cast, the relay that answered goes first.
+        listing = sorted(addresses, key=lambda a: a != answering)
+        self._cast_route = (via, listing, cf_id, cf_secret)
+        self._streamer = client.Streamer(addresses, s["targets"], cf_id, cf_secret,
+                                         source=self._source_factory(s["device"]), label=label,
+                                         delay=s["delay"])
+        self._streamer.start()
+        return ""
 
     def stop(self):
         with self._lock:
@@ -212,16 +228,9 @@ class Api:
 
     def get_status(self):
         """Polled by the page a few times a second."""
-        st = self._streamer
-        running = bool(st and st.running)
+        status, running = self._current()
         if not running:
             self._stopping = False
-        if st and (running or not self._message):
-            status = st.status()
-        elif self._message:
-            status = client.Status(self._message[0], 0.0, self._message[1])
-        else:
-            status = client.Status(NOT_CASTING, 0.0, False)
         text, level, error, notice = status
         self._meter = max(math.sqrt(level) * 100, self._meter * 0.7)
         if error:
@@ -237,7 +246,43 @@ class Api:
         else:
             state = "connecting"
         return {"text": text, "state": state, "running": running, "stopping": self._stopping,
-                "level": round(self._meter if running else 0.0, 1), "path": self._path}
+                "level": round(self._meter if running else 0.0, 1), "path": self._path,
+                "speakers_rev": self._speakers_rev}
+
+    def _current(self):
+        """The status to show now, and whether a cast is running."""
+        st, message = self._streamer, self._message
+        running = bool(st and st.running)
+        if st and (running or not message):
+            return st.status(), running
+        if message:
+            return client.Status(message[0], 0.0, message[1]), running
+        return client.Status(NOT_CASTING, 0.0, False), running
+
+    # For the tray (tray.py). It calls these on the window's GUI thread, so they
+    # never take self._lock, which start() holds while it looks for a relay.
+
+    def _tray_view(self):
+        """What the tray icon and its menu show. Changes nothing."""
+        status, running = self._current()
+        targets = self._settings["targets"]
+        names = list(self._settings["known_speakers"])
+        names += [name for name in targets if name not in names]
+        return {"status": "Starting to cast" if self._starting and not running else status.text,
+                "running": running, "starting": self._starting and not running,
+                "speakers": [(name, name in targets) for name in names]}
+
+    def _toggle_speaker(self, name):
+        """A tick in the tray menu. Not during a cast, which keeps the speakers it started with."""
+        with self._save_lock:
+            if self._starting or (self._streamer and self._streamer.running):
+                return
+            targets = [t for t in self._settings["targets"] if t != name]
+            if name not in self._settings["targets"]:
+                targets.append(name)
+            models = {**self._settings["known_speakers"], **self._settings["target_models"]}
+            self.save_settings({"targets": targets, "target_models": {t: models.get(t, "") for t in targets}})
+            self._speakers_rev += 1
 
     def shutdown(self):
         """Called when the window closes."""

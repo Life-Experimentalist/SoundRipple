@@ -415,7 +415,8 @@ def test_settings_round_trip_and_bad_files(tmp_path):
     assert client.load_settings(path) == client.DEFAULT_SETTINGS
     saved = {"mode": "direct", "addresses": "ws://a\nws://b","cf_id": "i", "cf_secret": "s", "targets": ["K"], "device": "D",
              "target_models": {"K": "AudioAccessory6,1"},
-             "theme": "light", "delay": 350, "tour_seen": True}
+             "theme": "light", "delay": 350, "tour_seen": True,
+             "keep_in_tray": True, "start_in_tray": True, "known_speakers": {"K": "AudioAccessory6,1"}}
     client.save_settings(saved, path)
     assert client.load_settings(path) == saved
     with open(path, "w") as f:

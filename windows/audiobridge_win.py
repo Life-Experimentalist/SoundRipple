@@ -11,6 +11,7 @@ import winreg
 import webview
 
 import client
+import tray
 from api import Api
 
 TITLE = "AudioBridge"
@@ -47,13 +48,16 @@ def main():
     except Exception:
         pass
     api = Api(title_bar=set_title_bar)
-    theme = client.load_settings()["theme"]
+    settings = client.load_settings()
+    theme = settings["theme"]
     dark = windows_is_dark() if theme == "system" else theme == "dark"
     window = webview.create_window(
         TITLE, url=os.path.join(ui_folder(), "index.html"), js_api=api,
         width=480, height=860, min_size=(460, 720),
+        hidden=settings["keep_in_tray"] and settings["start_in_tray"],
         background_color=DARK_BACKGROUND if dark else LIGHT_BACKGROUND)
-    window.events.closing += api.shutdown
+    icon = tray.Tray(api, window, os.path.join(ui_folder(), "icon.ico"))
+    icon.attach()  # it also handles closing: hide to the tray, or shut down
     try:
         webview.start(icon=os.path.join(ui_folder(), "icon.ico"))  # the built exe has it too
     except Exception as exc:
