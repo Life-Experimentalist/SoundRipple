@@ -1,17 +1,21 @@
 package app.audiobridge;
 
 import android.Manifest;
+import android.content.ActivityNotFoundException;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
+import android.graphics.drawable.Drawable;
 import android.media.projection.MediaProjectionManager;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.view.View;
-import android.view.ViewGroup;
-import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.TextView;
@@ -29,13 +33,16 @@ import com.google.android.material.materialswitch.MaterialSwitch;
 import com.google.android.material.slider.Slider;
 
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 import okhttp3.HttpUrl;
@@ -46,11 +53,15 @@ import okhttp3.Response;
 public class MainActivity extends AppCompatActivity {
     private static final int REQ_PERMS = 1;
     private static final int REQ_CAPTURE = 2;
+    /** The manifest alias of this activity that the Quick Settings tile opens. */
+    static final String START_ALIAS = "app.audiobridge.StartFromTile";
 
     private EditText urlField, cfIdField, cfSecretField;
     private Button startButton, appButton, speakerButton;
     private TextView statusView, appHelp, speakerHelp;
-    private MaterialSwitch muteSwitch;
+    private MaterialSwitch muteSwitch, mobileSwitch;
+    private Button networkButton;
+    private PickerDialog picker;
     private Slider delaySlider;
     private TextView delayLabel;
     private boolean delayTouched;
@@ -65,6 +76,7 @@ public class MainActivity extends AppCompatActivity {
         public void run() {
             statusView.setText(CaptureService.running ? CaptureService.status : idleStatus());
             startButton.setText(CaptureService.running ? "Stop" : "Start casting");
+            updateNetworkButton();
             handler.postDelayed(this, 500);
         }
     };
@@ -137,6 +149,12 @@ public class MainActivity extends AppCompatActivity {
         muteSwitch = findViewById(R.id.muteSwitch);
         muteSwitch.setChecked(prefs.getBoolean("mute", false));
 
+        mobileSwitch = findViewById(R.id.mobileSwitch);
+        mobileSwitch.setChecked(prefs.getBoolean(CaptureService.PREF_MOBILE, false));
+        mobileSwitch.setOnCheckedChangeListener((view, on) -> saveMobile(on));
+        networkButton = findViewById(R.id.networkButton);
+        networkButton.setOnClickListener(v -> allowNetwork());
+
         delaySlider = findViewById(R.id.delaySlider);
         delayLabel = findViewById(R.id.delayLabel);
         delaySlider.addOnChangeListener((slider, value, fromUser) -> {
@@ -170,6 +188,69 @@ public class MainActivity extends AppCompatActivity {
         startButton = findViewById(R.id.startButton);
         startButton.setOnClickListener(v -> onButton());
         statusView = findViewById(R.id.statusView);
+
+        // Not after a recreation, which would ask again.
+        if (state == null) {
+            startFromTile(getIntent());
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        startFromTile(intent);
+    }
+
+    /** Opened by the tile: start with the saved choices. Android still asks for consent. */
+    private void startFromTile(Intent intent) {
+        ComponentName component = intent.getComponent();
+        if (component != null && START_ALIAS.equals(component.getClassName())
+                && (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
+                && !CaptureService.running) {
+            onButton();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (picker != null) {
+            picker.dismiss();
+        }
+        super.onDestroy();
+    }
+
+    private void saveMobile(boolean allowed) {
+        prefs.edit().putBoolean(CaptureService.PREF_MOBILE, allowed).apply();
+        if (CaptureService.running) {
+            startService(new Intent(this, CaptureService.class).setAction(CaptureService.ACTION_NETWORK));
+        }
+    }
+
+    /** The one-tap way out while the network holds the cast back. */
+    private void updateNetworkButton() {
+        NetPolicy.Verdict why = CaptureService.running ? CaptureService.blocked : NetPolicy.Verdict.ALLOWED;
+        networkButton.setVisibility(why == NetPolicy.Verdict.ALLOWED ? View.GONE : View.VISIBLE);
+        if (why != NetPolicy.Verdict.ALLOWED) {
+            networkButton.setText(why == NetPolicy.Verdict.DATA_SAVER
+                    ? "Open Data Saver settings for AudioBridge" : "Allow casting on mobile data");
+        }
+    }
+
+    private void allowNetwork() {
+        if (CaptureService.blocked != NetPolicy.Verdict.DATA_SAVER) {
+            mobileSwitch.setChecked(true);
+            return;
+        }
+        try {
+            startActivity(new Intent(Settings.ACTION_IGNORE_BACKGROUND_DATA_RESTRICTIONS_SETTINGS,
+                    Uri.parse("package:" + getPackageName())));
+        } catch (ActivityNotFoundException e) {
+            try {
+                startActivity(new Intent(Settings.ACTION_SETTINGS));
+            } catch (ActivityNotFoundException ignored) {
+            }
+        }
     }
 
     /** The slider rounded to its 50 ms steps: accessibility services can set any number. */
@@ -244,9 +325,11 @@ public class MainActivity extends AppCompatActivity {
         appButton.setText(label);
         appHelp.setText(pkg.isEmpty()
                 ? "Everything on the phone that plays music, video or games is sent. Calls are never sent."
-                : "Only the sound of " + label + " is sent, the rest stays on the phone. Android also asks "
-                        + "what to share when you press Start: if you pick a different app there, "
-                        + "that one is cast instead.");
+                : "Only the sound of " + label + " is sent, the rest stays on the phone."
+                        // The choice in Android's own prompt only exists from Android 14.
+                        + (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+                        ? " Android also asks what to share when you press Start: if you pick a "
+                        + "different app there, that one is cast instead." : ""));
     }
 
     private List<String> savedTargets() {
@@ -271,76 +354,17 @@ public class MainActivity extends AppCompatActivity {
 
     /** Ask the relay which AirPlay receivers it can see, then let the user tick any number. */
     private void pickSpeakers() {
-        String[] addresses = urlField.getText().toString().trim().split("\\s+");
-        String id = cfIdField.getText().toString().trim();
-        String secret = cfSecretField.getText().toString().trim();
-        statusView.setText("Looking for speakers...");
-        new Thread(() -> {
-            String body = null;
-            String error = "Enter a relay address first";
-            for (String address : addresses) {
-                HttpUrl base = HttpUrl.parse(address.replaceFirst("^ws", "http"));
-                if (base == null) {
-                    continue;
-                }
-                Request.Builder rb = new Request.Builder().url(
-                        base.newBuilder().encodedPath("/devices").removeAllQueryParameters("target").build());
-                if (!id.isEmpty()) {
-                    rb.header("CF-Access-Client-Id", id).header("CF-Access-Client-Secret", secret);
-                }
-                try (Response r = http.newCall(rb.build()).execute()) {
-                    if (r.isSuccessful() && r.body() != null) {
-                        body = r.body().string();
-                        break;
-                    }
-                    error = r.code() == 401 ? "The relay rejected the token" : "Relay answered " + r.code();
-                } catch (Exception e) {
-                    error = "Cannot reach the relay (" + e.getMessage() + ")";
-                }
-            }
-            final String result = body;
-            final String err = error;
-            handler.post(() -> showSpeakers(result, err));
-        }, "audiobridge-speakers").start();
-    }
-
-    private void showSpeakers(String json, String error) {
-        statusView.setText("");
-        if (json == null) {
-            statusView.setText(error);
+        if (picker != null && picker.isShowing()) {
             return;
         }
-        List<String> names = new ArrayList<>();
-        List<String> labels = new ArrayList<>();
-        try {
-            JSONArray arr = new JSONArray(json);
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject o = arr.getJSONObject(i);
-                names.add(o.getString("name"));
-                String model = o.optString("model", "");
-                labels.add(o.getString("name") + "  (" + o.optString("address") + (model.isEmpty() ? "" : ", " + model) + ")");
-            }
-        } catch (Exception e) {
-            statusView.setText("Unreadable speaker list from the relay");
-            return;
-        }
-        if (names.isEmpty()) {
-            statusView.setText("The relay sees no AirPlay speakers");
-            return;
-        }
-        List<String> saved = savedTargets();
-        boolean[] checked = new boolean[names.size()];
-        for (int i = 0; i < names.size(); i++) {
-            checked[i] = saved.contains(names.get(i));
-        }
-        new MaterialAlertDialogBuilder(this)
-                .setTitle("Play on (tick any number)")
-                .setMultiChoiceItems(labels.toArray(new String[0]), checked, (d, which, on) -> checked[which] = on)
+        PickerDialog dialog = new PickerDialog(this, "Choose speakers");
+        List<PickerDialog.Row> rows = new ArrayList<>();
+        dialog.builder()
                 .setPositiveButton("Save", (d, w) -> {
                     StringBuilder sb = new StringBuilder();
-                    for (int i = 0; i < names.size(); i++) {
-                        if (checked[i]) {
-                            sb.append(names.get(i)).append('\n');
+                    for (PickerDialog.Row row : rows) {
+                        if (row.checked) {
+                            sb.append(row.key).append('\n');
                         }
                     }
                     prefs.edit().putString("targets", sb.toString()).apply();
@@ -350,49 +374,198 @@ public class MainActivity extends AppCompatActivity {
                     prefs.edit().putString("targets", "").apply();
                     updateSpeakerButton();
                 })
-                .setNegativeButton("Cancel", null)
-                .show();
+                .setNegativeButton("Cancel", null);
+        picker = dialog;
+        dialog.show();
+        loadSpeakers(dialog, rows);
+    }
+
+    private void loadSpeakers(PickerDialog dialog, List<PickerDialog.Row> rows) {
+        dialog.showLoading("Asking the relay for speakers. This can take a while.");
+        String[] addresses = urlField.getText().toString().trim().split("\\s+");
+        String id = cfIdField.getText().toString().trim();
+        String secret = cfSecretField.getText().toString().trim();
+        new Thread(() -> {
+            String body = null;
+            String from = "";
+            String error = "Enter a relay address first.";
+            for (String address : addresses) {
+                HttpUrl base = HttpUrl.parse(address.replaceFirst("^ws", "http"));
+                if (base == null) {
+                    continue;
+                }
+                try {
+                    Request.Builder rb = new Request.Builder().url(
+                            base.newBuilder().encodedPath("/devices").removeAllQueryParameters("target").build());
+                    if (!id.isEmpty()) {
+                        rb.header("CF-Access-Client-Id", id).header("CF-Access-Client-Secret", secret);
+                    }
+                    try (Response r = http.newCall(rb.build()).execute()) {
+                        if (r.isSuccessful() && r.body() != null) {
+                            body = r.body().string();
+                            // Host and port only: the query holds the token.
+                            String host = base.host();
+                            from = (host.contains(":") ? "[" + host + "]" : host) + ":" + base.port();
+                            break;
+                        }
+                        error = r.code() == 401 ? "The relay rejected the token."
+                                : "The relay answered with error " + r.code() + ".";
+                    }
+                } catch (Exception e) {
+                    error = "Cannot reach the relay (" + e.getMessage() + ").";
+                }
+            }
+            final String result = body;
+            final String relay = from;
+            final String err = error;
+            handler.post(() -> {
+                if (dialog.isShowing()) {
+                    showSpeakers(dialog, rows, result, relay, err);
+                }
+            });
+        }, "audiobridge-speakers").start();
+    }
+
+    private void showSpeakers(PickerDialog dialog, List<PickerDialog.Row> rows, String json, String relay,
+                              String error) {
+        Runnable retry = () -> loadSpeakers(dialog, rows);
+        if (json == null) {
+            dialog.showMessage(error, retry);
+            return;
+        }
+        List<String> saved = savedTargets();
+        List<PickerDialog.Row> found = new ArrayList<>();
+        try {
+            JSONArray arr = new JSONArray(json);
+            for (int i = 0; i < arr.length(); i++) {
+                found.add(speakerRow(arr.getJSONObject(i), saved));
+            }
+        } catch (Exception e) {
+            dialog.showMessage("The speaker list from the relay at " + relay + " could not be read.", retry);
+            return;
+        }
+        if (found.isEmpty()) {
+            dialog.showMessage("The relay at " + relay + " sees no AirPlay speakers right now. "
+                    + "Discovery can miss a speaker for a moment, so trying again may help.", retry);
+            return;
+        }
+        rows.clear();
+        rows.addAll(found);
+        dialog.showRows("Found by the relay at " + relay + ". This phone sends sound to the relay, "
+                + "and the relay plays it on these over AirPlay. Tick any number.", rows, true, null);
+    }
+
+    /** Everything beyond the name is optional: older relays send less. */
+    private PickerDialog.Row speakerRow(JSONObject o, List<String> saved) throws JSONException {
+        String name = o.getString("name");
+        PickerDialog.Row row = new PickerDialog.Row(name, name);
+        row.checked = saved.contains(name);
+
+        String model = o.optString("model_name", "");
+        if (model.isEmpty()) {
+            model = o.optString("model", "");
+        }
+        row.detail = model.isEmpty() ? "Model not reported" : model;
+
+        String address = o.optString("address", "");
+        int port = o.optInt("port", 0);
+        row.route = address.isEmpty() ? "AirPlay, from the relay"
+                : "AirPlay, from the relay to " + address + (port > 0 ? ", port " + port : "");
+
+        List<String> tags = new ArrayList<>();
+        if (o.optBoolean("default", false)) {
+            tags.add("Relay default speaker");
+        }
+        if (o.optBoolean("in_use", false)) {
+            // This may well be this phone's own cast.
+            tags.add("In use through this relay");
+        }
+        row.tags = String.join("  ·  ", tags);
+
+        switch (o.optString("pairing", "")) {
+            case "needed":
+                row.note = "Needs pairing before it can play. Pairing is set up on the relay, "
+                        + "not in this app.";
+                row.warning = true;
+                break;
+            case "paired":
+                row.note = "Paired with the relay.";
+                break;
+            case "unsupported":
+                row.note = "The relay reports that pairing is unsupported or turned off for this "
+                        + "speaker. It may refuse to play.";
+                row.warning = true;
+                break;
+            case "none":
+                row.note = "The relay reports that no pairing is needed.";
+                break;
+            default:
+                break;
+        }
+        return row;
     }
 
     private void pickApp() {
-        PackageManager pm = getPackageManager();
-        Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-        List<ResolveInfo> found = pm.queryIntentActivities(launcher, 0);
-        found.sort((a, b) -> a.loadLabel(pm).toString().compareToIgnoreCase(b.loadLabel(pm).toString()));
-        List<String> names = new ArrayList<>();
-        List<String> pkgs = new ArrayList<>();
-        names.add("All apps");
-        pkgs.add("");
-        for (ResolveInfo r : found) {
-            if (r.activityInfo.packageName.equals(getPackageName())) {
-                continue;
-            }
-            names.add(r.loadLabel(pm).toString());
-            pkgs.add(r.activityInfo.packageName);
+        if (picker != null && picker.isShowing()) {
+            return;
         }
-        // Two-line rows: the first one explains itself, the apps need no explanation.
-        ArrayAdapter<String> adapter = new ArrayAdapter<String>(this,
-                android.R.layout.simple_list_item_2, android.R.id.text1, names) {
-            @Override
-            public View getView(int position, View convertView, ViewGroup parent) {
-                View row = super.getView(position, convertView, parent);
-                TextView second = row.findViewById(android.R.id.text2);
-                if (position == 0) {
-                    second.setText("Everything that plays music, video or games");
-                    second.setVisibility(View.VISIBLE);
-                } else {
-                    second.setVisibility(View.GONE);
+        PickerDialog dialog = new PickerDialog(this, "Which app to cast");
+        dialog.builder().setNegativeButton("Cancel", null);
+        picker = dialog;
+        dialog.show();
+        loadApps(dialog);
+    }
+
+    /** Names and icons are read off the main thread: with many apps it takes a moment. */
+    private void loadApps(PickerDialog dialog) {
+        dialog.showLoading("Reading the list of apps");
+        PackageManager pm = getPackageManager();
+        String own = getPackageName();
+        String chosen = prefs.getString("pkg", "");
+        new Thread(() -> {
+            List<PickerDialog.Row> apps = new ArrayList<>();
+            boolean failed = false;
+            try {
+                Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+                Set<String> seen = new HashSet<>();
+                for (ResolveInfo r : pm.queryIntentActivities(launcher, 0)) {
+                    String pkg = r.activityInfo.packageName;
+                    // An app with two launcher icons is still one thing to capture.
+                    if (pkg.equals(own) || !seen.add(pkg)) {
+                        continue;
+                    }
+                    PickerDialog.Row row = new PickerDialog.Row(pkg, r.loadLabel(pm).toString());
+                    Drawable icon = r.loadIcon(pm);
+                    row.icon = icon;
+                    row.checked = pkg.equals(chosen);
+                    apps.add(row);
                 }
-                return row;
+                apps.sort((a, b) -> a.title.compareToIgnoreCase(b.title));
+            } catch (RuntimeException e) {
+                failed = true;
             }
-        };
-        new MaterialAlertDialogBuilder(this)
-                .setTitle("Which app to cast")
-                .setAdapter(adapter, (d, which) -> {
-                    prefs.edit().putString("pkg", pkgs.get(which)).apply();
-                    updateAppButton();
-                })
-                .show();
+            final boolean broken = failed;
+            handler.post(() -> {
+                if (!dialog.isShowing()) {
+                    return;
+                }
+                if (broken) {
+                    dialog.showMessage("The list of apps could not be read.", () -> loadApps(dialog));
+                    return;
+                }
+                PickerDialog.Row all = new PickerDialog.Row("", "All apps");
+                all.detail = "Everything that plays music, video or games";
+                all.checked = chosen.isEmpty();
+                boolean none = apps.isEmpty();
+                apps.add(0, all);
+                dialog.showRows(none ? "No other apps with a launcher icon were found." : "", apps, false,
+                        row -> {
+                            prefs.edit().putString("pkg", row.key).apply();
+                            updateAppButton();
+                            dialog.dismiss();
+                        });
+            });
+        }, "audiobridge-apps").start();
     }
 
     private void onButton() {
@@ -418,10 +591,18 @@ public class MainActivity extends AppCompatActivity {
                 .putString("cfsecret", cfSecretField.getText().toString().trim())
                 .apply();
 
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
-                || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO,
-                    Manifest.permission.POST_NOTIFICATIONS}, REQ_PERMS);
+        List<String> missing = new ArrayList<>();
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            missing.add(Manifest.permission.RECORD_AUDIO);
+        }
+        // Notifications only need asking from Android 13.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            missing.add(Manifest.permission.POST_NOTIFICATIONS);
+        }
+        if (!missing.isEmpty()) {
+            requestPermissions(missing.toArray(new String[0]), REQ_PERMS);
             return;
         }
         requestCapture();

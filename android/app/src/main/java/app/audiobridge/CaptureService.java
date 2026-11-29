@@ -15,7 +15,12 @@ import android.media.AudioPlaybackCaptureConfiguration;
 import android.media.AudioRecord;
 import android.media.projection.MediaProjection;
 import android.media.projection.MediaProjectionManager;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.net.wifi.WifiManager;
+import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -62,10 +67,14 @@ public class CaptureService extends Service {
     /** The delay setting changed during a cast; EXTRA_DELAY holds it in ms. */
     public static final String ACTION_DELAY = "app.audiobridge.DELAY";
     public static final String EXTRA_DELAY = "delay";
+    /** The mobile data switch changed during a cast. */
+    public static final String ACTION_NETWORK = "app.audiobridge.NETWORK";
 
     /** SharedPreferences file and keys that the activity uses too. */
     public static final String PREFS = "audiobridge";
     public static final String PREF_DELAY = "delay";
+    /** The user allows casting on mobile data and metered Wi-Fi. Off by default. */
+    public static final String PREF_MOBILE = "allowMobile";
     public static final int DEFAULT_DELAY_MS = 200;
     /** True from the start of a cast until shutdown() runs. */
     public static final String PREF_CASTING = "casting";
@@ -75,6 +84,7 @@ public class CaptureService extends Service {
 
     private static final String TAG = "AudioBridge";
     private static final String CHANNEL = "audiobridge";
+    private static final int CASTING_NOTIFICATION = 1;
     private static final int STOPPED_NOTIFICATION = 2;
     private static final String SPEAKER_MISSING = "Speaker not found, retrying";
     // The relay scans several times for an unknown name, so leave a pause between rounds.
@@ -92,10 +102,19 @@ public class CaptureService extends Service {
     // Stop sending after this much digital silence; the relay plays silence meanwhile.
     private static final long SILENCE_PAUSE_MS = 3000;
     private static final int MAX_QUEUE_BYTES = 512 * 1024;
+    // The network callbacks react at once. This catches what they do not report, such as
+    // Data Saver being turned on.
+    private static final long NETWORK_CHECK_MS = 2000;
+
+    /** What a cast is doing, for the notification and the Quick Settings tile. */
+    enum Phase { IDLE, CASTING, WAITING, BLOCKED }
 
     /** Read by the activity to show what is happening. */
     public static volatile boolean running = false;
     public static volatile String status = "Idle";
+    static volatile Phase phase = Phase.IDLE;
+    /** Why the cast is held back from the network, ALLOWED when it is not. */
+    static volatile NetPolicy.Verdict blocked = NetPolicy.Verdict.ALLOWED;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final OkHttpClient client = new OkHttpClient.Builder()
@@ -137,6 +156,23 @@ public class CaptureService extends Service {
     // because a drop during sleep may only be noticed after the phone wakes up.
     private volatile long olderSlept, newerSlept;
 
+    // One instance each, so that a pending retry can be taken back.
+    private final Runnable reconnect = this::connect;
+    private final Runnable recheck = this::recheckNetwork;
+    private final Runnable networkTick = new Runnable() {
+        @Override
+        public void run() {
+            recheckNetwork();
+            // The capture thread may have written its status just as the cast was put on hold.
+            if (retry && blocked != NetPolicy.Verdict.ALLOWED) {
+                status = blockedText(blocked);
+            }
+            main.postDelayed(this, NETWORK_CHECK_MS);
+        }
+    };
+    private ConnectivityManager.NetworkCallback networkWatch, defaultNetworkWatch;
+    private String shownNotification = "";
+
     @Override
     public IBinder onBind(Intent intent) {
         return null;
@@ -165,11 +201,21 @@ public class CaptureService extends Service {
             }
             return START_NOT_STICKY;
         }
+        if (ACTION_NETWORK.equals(intent.getAction())) {
+            if (!running) {
+                stopSelf(startId);
+                return START_NOT_STICKY;
+            }
+            recheckNetwork();
+            return START_NOT_STICKY;
+        }
         if (running) {
             return START_NOT_STICKY;
         }
 
-        startForeground(1, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
+        createChannel();
+        startForeground(CASTING_NOTIFICATION, buildNotification("AudioBridge: starting", "Getting ready"),
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
 
         // One relay address per line, tried in order (LAN first, then VPN or public ones).
         String raw = intent.getStringExtra(EXTRA_URL);
@@ -188,7 +234,7 @@ public class CaptureService extends Service {
 
         MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
         final MediaProjection current = mpm.getMediaProjection(intent.getIntExtra(EXTRA_CODE, 0),
-                intent.getParcelableExtra(EXTRA_DATA, Intent.class));
+                projectionData(intent));
         if (current == null) {
             shutdown("Screen capture permission was not granted");
             stopSelf();
@@ -242,10 +288,21 @@ public class CaptureService extends Service {
                 .remove(PREF_STOP_REASON).remove(PREF_STOP_TIME).apply();
         getSystemService(NotificationManager.class).cancel(STOPPED_NOTIFICATION);
         acquireLocks();
+        blocked = NetPolicy.Verdict.ALLOWED;
+        shownNotification = "";
+        watchNetwork();
         connect();
         captureThread = new Thread(this::captureLoop, "audiobridge-capture");
         captureThread.start();
         return START_NOT_STICKY;
+    }
+
+    /** The typed getter only exists from Android 13, and is unreliable on 13 itself. */
+    @SuppressWarnings("deprecation")
+    private static Intent projectionData(Intent intent) {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+                ? intent.getParcelableExtra(EXTRA_DATA, Intent.class)
+                : intent.getParcelableExtra(EXTRA_DATA);
     }
 
     private AudioRecord buildRecord(int uid) {
@@ -284,7 +341,13 @@ public class CaptureService extends Service {
     }
 
     private void connect() {
+        main.removeCallbacks(reconnect);
         if (!running || !retry) {
+            return;
+        }
+        blocked = NetworkCheck.check(this);
+        if (blocked != NetPolicy.Verdict.ALLOWED) {
+            holdForNetwork();
             return;
         }
         // A new connection starts clean; the relay reports again if something is still wrong.
@@ -295,6 +358,7 @@ public class CaptureService extends Service {
         final String url = urls[urlIndex];
         final String where = hostOf(url);
         showStatus("Connecting to " + where);
+        publish();
         // OkHttp reads ws:// and wss:// as http:// and https://; the chosen speakers go in
         // as repeated target= parameters, none means the relay's own default speakers.
         HttpUrl parsed = HttpUrl.parse(url.replaceFirst("^ws", "http"));
@@ -340,6 +404,7 @@ public class CaptureService extends Service {
                     speakerNotice = notice;
                     // The relay only reports on speakers it has found.
                     speakerMissing = false;
+                    main.post(CaptureService.this::publish);
                 }
             }
 
@@ -390,10 +455,12 @@ public class CaptureService extends Service {
             main.postDelayed(() -> {
                 if (ws == socket && connected) {
                     speakerMissing = false;
+                    publish();
                 }
             }, SPEAKER_FOUND_MS);
         }
         showStatus("Connected to " + where + ", waiting for audio");
+        publish();
     }
 
     private void closed(int code) {
@@ -410,15 +477,16 @@ public class CaptureService extends Service {
             reconnectLine = "";
             urlIndex = 0;
             status = SPEAKER_MISSING;
-            main.postDelayed(this::connect, SPEAKER_RETRY_MS);
+            main.postDelayed(reconnect, SPEAKER_RETRY_MS);
         } else {
             noteDrop(wasConnected, "relay closed the connection (code " + code + ")");
             speakerMissing = false;
             // Start again from the top of the list, the nearest address first.
             urlIndex = 0;
             status = "Disconnected, retrying";
-            main.postDelayed(this::connect, NEXT_ADDRESS_MS);
+            main.postDelayed(reconnect, NEXT_ADDRESS_MS);
         }
+        publish();
     }
 
     private void failed(String where, String message, String error) {
@@ -432,6 +500,7 @@ public class CaptureService extends Service {
         if (!speakerMissing) {
             status = "Cannot reach " + where + " (" + message + ")";
         }
+        publish();
         nextAddress();
     }
 
@@ -478,7 +547,7 @@ public class CaptureService extends Service {
             return;
         }
         urlIndex = (urlIndex + 1) % urls.length;
-        main.postDelayed(this::connect, urlIndex == 0 ? RETRY_MS : NEXT_ADDRESS_MS);
+        main.postDelayed(reconnect, urlIndex == 0 ? RETRY_MS : NEXT_ADDRESS_MS);
     }
 
     /** Host and port only, so the token in the query string is never shown. */
@@ -527,6 +596,11 @@ public class CaptureService extends Service {
      * speaker is missing that message replaces all of it, so it does not flicker.
      */
     private void showStatus(String text) {
+        NetPolicy.Verdict held = blocked;
+        if (held != NetPolicy.Verdict.ALLOWED) {
+            status = blockedText(held);
+            return;
+        }
         if (speakerMissing) {
             status = SPEAKER_MISSING;
             return;
@@ -535,6 +609,147 @@ public class CaptureService extends Service {
         String shown = notice.isEmpty() ? text : notice + "\n" + text;
         String line = reconnectLine;
         status = line.isEmpty() ? shown : shown + "\n" + line;
+    }
+
+    private static String blockedText(NetPolicy.Verdict why) {
+        return why == NetPolicy.Verdict.DATA_SAVER
+                ? "Waiting: Data Saver restricts AudioBridge on this network, so nothing is sent. "
+                        + "Casting resumes by itself on Wi-Fi that is not metered, or when Data Saver allows it."
+                : "Waiting: this is mobile data or metered Wi-Fi, and casting on it is off, so nothing "
+                        + "is sent. Casting resumes by itself on Wi-Fi that is not metered, or when you allow it.";
+    }
+
+    private void watchNetwork() {
+        ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+        try {
+            // A plain request leaves VPNs out, so these are the networks underneath.
+            networkWatch = networkCallback();
+            cm.registerNetworkCallback(new NetworkRequest.Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), networkWatch, main);
+            defaultNetworkWatch = networkCallback();
+            cm.registerDefaultNetworkCallback(defaultNetworkWatch, main);
+        } catch (RuntimeException e) {
+            // The timed check below still works.
+            Log.w(TAG, "Cannot watch the network", e);
+        }
+        main.postDelayed(networkTick, NETWORK_CHECK_MS);
+    }
+
+    private ConnectivityManager.NetworkCallback networkCallback() {
+        return new ConnectivityManager.NetworkCallback() {
+            // Posted: the network state is not settled while a callback is still running.
+            @Override
+            public void onAvailable(Network network) {
+                main.post(recheck);
+            }
+
+            @Override
+            public void onLost(Network network) {
+                main.post(recheck);
+            }
+
+            @Override
+            public void onCapabilitiesChanged(Network network, NetworkCapabilities capabilities) {
+                main.post(recheck);
+            }
+        };
+    }
+
+    private void unwatchNetwork() {
+        ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+        for (ConnectivityManager.NetworkCallback watch
+                : new ConnectivityManager.NetworkCallback[]{networkWatch, defaultNetworkWatch}) {
+            if (watch != null) {
+                try {
+                    cm.unregisterNetworkCallback(watch);
+                } catch (RuntimeException e) {
+                    Log.w(TAG, "Network watch was not registered", e);
+                }
+            }
+        }
+        networkWatch = defaultNetworkWatch = null;
+    }
+
+    /** On a network change or a switch change: stop sending, or carry on. */
+    private void recheckNetwork() {
+        if (!running || !retry) {
+            return;
+        }
+        NetPolicy.Verdict now = NetworkCheck.check(this);
+        if (now == blocked) {
+            return;
+        }
+        blocked = now;
+        if (now == NetPolicy.Verdict.ALLOWED) {
+            urlIndex = 0;
+            connect();
+        } else {
+            holdForNetwork();
+        }
+    }
+
+    /** Drop the connection and wait. A VPN can keep a socket alive from Wi-Fi onto mobile data. */
+    private void holdForNetwork() {
+        main.removeCallbacks(reconnect);
+        boolean wasConnected = connected;
+        connected = false;
+        WebSocket ws = socket;
+        socket = null;                  // first, so its callbacks are ignored
+        if (ws != null) {
+            ws.cancel();                // unlike close(), throws away the queued audio
+        }
+        if (wasConnected) {
+            noteDrop(true, "network not allowed for casting");
+        }
+        speakerNotice = "";
+        speakerMissing = false;
+        reconnectLine = "";
+        status = blockedText(blocked);
+        publish();
+    }
+
+    /** Bring the notification and the tile up to date. Main thread only. */
+    private void publish() {
+        if (!running) {
+            return;
+        }
+        String speakers = targets.length == 0
+                ? "the relay's default speakers" : String.join(", ", targets);
+        String title;
+        String text;
+        if (!retry) {
+            phase = Phase.WAITING;
+            title = "AudioBridge: not casting";
+            text = "The relay rejected the token. Press Stop, fix the address and start again.";
+        } else if (blocked != NetPolicy.Verdict.ALLOWED) {
+            phase = Phase.BLOCKED;
+            boolean saver = blocked == NetPolicy.Verdict.DATA_SAVER;
+            title = saver ? "AudioBridge: blocked by Data Saver" : "AudioBridge: blocked on mobile data";
+            text = (saver ? "Nothing is sent. Waiting for unmetered Wi-Fi, or for Data Saver to allow it."
+                    : "Nothing is sent. Waiting for unmetered Wi-Fi. Tap to open the app and allow "
+                    + "mobile data and metered Wi-Fi.")
+                    + "\nSpeakers: " + speakers;
+        } else if (speakerMissing) {
+            phase = Phase.WAITING;
+            title = "AudioBridge: waiting for the speaker";
+            text = SPEAKER_MISSING + "\nSpeakers: " + speakers;
+        } else if (!connected) {
+            phase = Phase.WAITING;
+            title = "AudioBridge: waiting for the relay";
+            text = "Connecting. Speakers: " + speakers;
+        } else {
+            phase = Phase.CASTING;
+            title = "AudioBridge: casting";
+            String notice = speakerNotice;
+            text = "To " + speakers + (notice.isEmpty() ? "" : "\n" + notice);
+        }
+        CastTile.refresh();
+        String next = title + "\n" + text;
+        if (!next.equals(shownNotification)) {
+            shownNotification = next;
+            getSystemService(NotificationManager.class)
+                    .notify(CASTING_NOTIFICATION, buildNotification(title, text));
+        }
     }
 
     private void captureLoop() {
@@ -622,7 +837,10 @@ public class CaptureService extends Service {
         retry = false;
         running = false;
         connected = false;
+        unwatchNetwork();
         main.removeCallbacksAndMessages(null);
+        blocked = NetPolicy.Verdict.ALLOWED;
+        phase = Phase.IDLE;
         WebSocket ws = socket;
         if (ws != null) {
             ws.close(1000, "bye");
@@ -659,6 +877,7 @@ public class CaptureService extends Service {
                 .putString(PREF_STOP_REASON, finalStatus)
                 .putLong(PREF_STOP_TIME, System.currentTimeMillis()).apply();
         status = finalStatus;
+        CastTile.refresh();
     }
 
     @Override
@@ -729,16 +948,24 @@ public class CaptureService extends Service {
                         .build());
     }
 
-    private Notification buildNotification() {
-        NotificationManager nm = getSystemService(NotificationManager.class);
-        nm.createNotificationChannel(new NotificationChannel(CHANNEL, "AudioBridge",
-                NotificationManager.IMPORTANCE_LOW));
+    private void createChannel() {
+        getSystemService(NotificationManager.class).createNotificationChannel(
+                new NotificationChannel(CHANNEL, "AudioBridge", NotificationManager.IMPORTANCE_LOW));
+    }
+
+    private Notification buildNotification(String title, String text) {
+        Intent open = new Intent(this, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         Intent stop = new Intent(this, CaptureService.class).setAction(ACTION_STOP);
         PendingIntent stopPi = PendingIntent.getService(this, 0, stop, PendingIntent.FLAG_IMMUTABLE);
         return new Notification.Builder(this, CHANNEL)
-                .setContentTitle("AudioBridge is sending your audio")
+                .setContentTitle(title)
+                .setContentText(text)
+                .setStyle(new Notification.BigTextStyle().bigText(text))
                 .setSmallIcon(R.drawable.ic_stat_audiobridge)
+                .setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE))
                 .setOngoing(true)
+                .setOnlyAlertOnce(true)
                 .addAction(new Notification.Action.Builder(null, "Stop", stopPi).build())
                 .build();
     }
