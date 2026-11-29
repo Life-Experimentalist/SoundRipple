@@ -27,6 +27,76 @@ PREBUFFER_SECONDS = 0.08
 # Playout delay in ms for the AirPlay session run by the current task, when the client
 # asked for one. None keeps the delay given to enable().
 session_delay_ms = contextvars.ContextVar("session_delay_ms", default=None)
+# What happened to the control connection of the AirPlay session run by the current task.
+session_watch = contextvars.ContextVar("session_watch", default=None)
+
+
+class SessionWatch:
+    """What happened to one speaker session's control connection. pyatv keeps sending
+    audio without noticing that the speaker has closed it."""
+
+    def __init__(self, name=""):
+        self.name = name
+        self.accepted = False  # the relay sets this once the speaker has taken the session
+        self.lost = False      # the connection ended without us closing it
+        self.error = None      # what ended it; None when the speaker closed it normally
+        self._feedback = 200
+
+    @property
+    def closed_by_speaker(self):
+        """The far end closed it, as opposed to the network dropping out."""
+        return self.lost and (self.error is None or isinstance(self.error, ConnectionResetError))
+
+    def attach(self, connection):
+        original_lost, send = connection.connection_lost, connection.send_and_receive
+
+        def connection_lost(exc):
+            ours = connection.transport is None  # pyatv's close() clears it before this runs
+            original_lost(exc)
+            if not ours:
+                self.lost, self.error = True, exc
+                log.warning("%s: connection lost, %s", self.name,
+                            "closed by the speaker" if exc is None else repr(exc))
+
+        async def send_and_receive(method, uri, *args, **kwargs):
+            # pyatv ignores what comes back from its keep-alive, so log when that changes.
+            try:
+                response = await send(method, uri, *args, **kwargs)
+            except Exception as ex:
+                if uri == "/feedback":
+                    self._keepalive(type(ex).__name__)
+                raise
+            if uri == "/feedback":
+                self._keepalive(response.code)
+            return response
+
+        connection.connection_lost = connection_lost
+        connection.send_and_receive = send_and_receive
+
+    def _keepalive(self, outcome):
+        if outcome != self._feedback:
+            self._feedback = outcome
+            log.info("%s: keep-alive answer is now %s", self.name, outcome)
+
+
+def watch_connections():
+    """Have pyatv's AirPlay control connections report to session_watch."""
+    original = getattr(raop, "http_connect", None)
+    if original is None:
+        log.warning("This pyatv version cannot tell when a speaker closes a session")
+        return
+    if getattr(original, "watched", False):
+        return
+
+    async def http_connect(address, port):
+        connection = await original(address, port)
+        watch = session_watch.get()
+        if watch is not None:
+            watch.attach(connection)
+        return connection
+
+    http_connect.watched = True
+    raop.http_connect = http_connect
 
 
 def buffering_for(delay_ms):
@@ -87,6 +157,9 @@ class LivePcmSource(AudioSource):
         self._pump_task.cancel()
 
     async def readframes(self, nframes):
+        watch = getattr(self._reader, "watch", None)
+        if watch is not None and watch.lost:
+            return AudioSource.NO_FRAMES  # nobody is listening, so let pyatv end the session
         need = nframes * self._channels * self._size
         self._reads += 1
         now = time.monotonic()
@@ -166,6 +239,7 @@ def enable(latency_ms=None, buffer_ms=None, prebuffer_ms=None):
     if prebuffer_ms is not None:
         PREBUFFER_SECONDS = prebuffer_ms / 1000
     raop.open_source = _open_live_source
+    watch_connections()
     if latency_ms is not None:
         from pyatv.protocols.raop.protocols import StreamContext
 

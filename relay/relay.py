@@ -17,6 +17,14 @@ speakers it cannot reach right now:
  "unreachable": [names whose AirPlay session failed, being retried]}
 Both lists empty means everything is back to normal.
 
+A speaker may also close a session itself while it still answers on the
+network, most likely because something else (another phone, or its own sound)
+took it over. The relay then leaves it alone until the client has been silent
+for a few seconds and plays again, or connects anew. Such names are listed
+under an extra key, "outside", present only when it is not empty, and also
+under "taken" for apps that do not know the key. A speaker that stops playing
+us without closing the session cannot be detected.
+
 The client may add one or more &target=NAME parameters (a device name, IP
 address or id) to choose which AirPlay receivers play; with none, the relay's
 own --target defaults are used.
@@ -221,13 +229,15 @@ class Client:
         self.delay_ms = delay_ms           # None: the relay's own latency settings
         self.last_audible = float("-inf")  # loop time of the last non-silent audio
         self.audible_since = 0.0           # loop time the current run of sound started
+        self.restarted_at = 0.0            # loop time sound last began after more than IDLE_S without
         self.targets = []                  # (name, config) pairs this client plays to
-        self.told = ([], [])               # the speaker status last sent to it
+        self.told = ([], [], [])           # the speaker status last sent to it
 
 
 class Slot:
     """What is playing on one speaker right now."""
-    def __init__(self, owner, reader, task, since):
+    def __init__(self, owner, reader, task, since, conf=None):
+        self.conf = conf
         self.owner = owner
         self.reader = reader
         self.task = task
@@ -263,6 +273,8 @@ class Relay:
         self.closing = {}    # device id -> task of a released session that may still be closing
         self.retry_at = {}   # device id -> loop time before which a failed speaker is left alone
         self.failed = set()  # device ids whose last session failed and has not recovered
+        self.dropped = {}    # device id -> loop time the speaker closed a session it had accepted
+        self.checks = set()  # tasks asking such a speaker whether it is still there
         self.seen = {}       # device id -> (config, when a scan last found it)
         self.devices = []    # pyatv configs known now
         self.scanned_at = 0.0
@@ -354,7 +366,11 @@ class Relay:
             ports = min(self.free_ports)
             self.free_ports.remove(ports)
 
+        watch = getattr(reader, "watch", None)
+
         def accepted():
+            if watch is not None:
+                watch.accepted = True
             log.info("Streaming to %s", name)
             self.failed.discard(conf.identifier)
 
@@ -369,13 +385,17 @@ class Relay:
                 reader.on_open = accepted  # live_pcm calls it once the speaker has accepted
                 # This runs in the session's own task, so other sessions keep their own delay.
                 live_pcm.session_delay_ms.set(getattr(reader, "delay_ms", None))
+                live_pcm.session_watch.set(watch)
                 log.info("Connecting to %s", name)
                 await atv.stream.stream_file(reader, volume=self.volume)
             finally:
                 atv.close()
                 log.info("Stopped streaming to %s", name)
-        except Exception:
-            log.exception("Playback to %s failed", name)
+        except Exception as ex:
+            if watch is not None and watch.lost:
+                log.info("Playback to %s ended after its connection was lost (%r)", name, ex)
+            else:
+                log.exception("Playback to %s failed", name)
         finally:
             if ports:
                 self.free_ports.add(ports)
@@ -434,10 +454,12 @@ class Relay:
                 since = old.since  # a restart, the speaker did not change hands
             else:
                 log.info("%s taken from %s by %s", name, old.owner.label, client.label)
+        self.dropped.pop(conf.identifier, None)
         reader = asyncio.StreamReader()
         reader.delay_ms = client.delay_ms
+        reader.watch = live_pcm.SessionWatch(name)
         task = asyncio.create_task(self._play(reader, name, conf, after))
-        self.slots[conf.identifier] = Slot(client, reader, task, since)
+        self.slots[conf.identifier] = Slot(client, reader, task, since, conf)
 
     def _may_claim(self, client, slot, now):
         """Whether a client that is playing now gets a speaker. A free or paused one is
@@ -451,6 +473,16 @@ class Relay:
         if now - slot.owner.last_audible > self.IDLE_S:
             return True
         return client.audible_since >= slot.since and now - client.audible_since >= self.TAKEOVER_S
+
+    def _may_retake(self, client, identifier, now):
+        """A speaker that closed our session is left to whoever took it. Only a client
+        that has since gone quiet and started again, or a new one, gets it back, so
+        music that just keeps playing does not grab it."""
+        since = self.dropped.get(identifier)
+        if since is None:
+            return True
+        return (client.restarted_at >= since and client.audible_since >= since
+                and now - client.audible_since >= self.TAKEOVER_S)
 
     def _release(self, identifier):
         slot = self.slots.pop(identifier, None)
@@ -469,6 +501,15 @@ class Relay:
             return
         del self.slots[identifier]
         now = asyncio.get_running_loop().time()
+        watch = getattr(slot.reader, "watch", None)
+        if watch is not None and watch.accepted and watch.closed_by_speaker:
+            self.dropped[identifier] = now
+            log.warning("%s closed our session, probably to play something else. Waiting for "
+                        "the sender to pause and play again.", watch.name)
+            task = asyncio.create_task(self._check_dropped(slot.conf, now))
+            self.checks.add(task)
+            task.add_done_callback(self.checks.discard)
+            return
         if now - slot.owner.last_audible > self.IDLE_S:
             # Held through a pause, so something else may simply have taken the speaker.
             log.info("Session on %s ended during a pause", identifier)
@@ -477,13 +518,32 @@ class Relay:
         self.retry_at[identifier] = now + self.RETRY_S
         log.warning("Session on %s ended unexpectedly, retrying in %.0f s", identifier, self.RETRY_S)
 
+    async def _check_dropped(self, conf, since):
+        """A speaker that closed our session but no longer answers has gone away rather
+        than been taken over, so it goes back to being retried."""
+        loop = asyncio.get_running_loop()
+        try:
+            replies = _speakers(await pyatv.scan(loop, timeout=self.ASK_S, hosts=[str(conf.address)]))
+        except Exception:
+            log.exception("Asking %s directly failed", conf.address)
+            return
+        ident = conf.identifier
+        if self.dropped.get(ident) != since or any(d.identifier == ident for d in replies):
+            return
+        del self.dropped[ident]
+        self.failed.add(ident)
+        self.retry_at[ident] = loop.time() + self.RETRY_S
+        log.warning("%s no longer answers, retrying in %.0f s", conf.name, self.RETRY_S)
+
     def _status(self, client, targets):
         now = asyncio.get_running_loop().time()
+        outside = [n for n, c in targets if c.identifier in self.dropped]
         taken = [n for n, c in targets
-                 if c.identifier in self.slots and self.slots[c.identifier].owner is not client
+                 if n in outside
+                 or c.identifier in self.slots and self.slots[c.identifier].owner is not client
                  and now - self.slots[c.identifier].owner.last_audible <= self.IDLE_S]
         unreachable = [n for n, c in targets if c.identifier in self.failed and n not in taken]
-        return taken, unreachable
+        return taken, unreachable, outside
 
     async def _tell(self, client):
         """Send the client its speaker status if that changed."""
@@ -491,7 +551,10 @@ class Relay:
         if status == client.told:
             return
         client.told = status
-        message = json.dumps({"type": "speakers", "taken": status[0], "unreachable": status[1]})
+        body = {"type": "speakers", "taken": status[0], "unreachable": status[1]}
+        if status[2]:
+            body["outside"] = status[2]
+        message = json.dumps(body)
         try:
             await asyncio.wait_for(client.websocket.send(message), timeout=1)
         except Exception as ex:  # a closing or stuck client must not hold up the rest
@@ -582,9 +645,13 @@ class Relay:
                 if level >= self.SILENCE_LEVEL:
                     if now - client.last_audible > self.RECLAIM_GAP_S:
                         client.audible_since = now
+                    if now - client.last_audible > self.IDLE_S:
+                        client.restarted_at = now
                     client.last_audible = now
                     for name, conf in targets:
                         if now < self.retry_at.get(conf.identifier, 0):
+                            continue
+                        if not self._may_retake(client, conf.identifier, now):
                             continue
                         if self._may_claim(client, self.slots.get(conf.identifier), now):
                             self._claim(client, name, conf)
@@ -609,7 +676,10 @@ class Relay:
             await asyncio.gather(*tasks)
             # With nobody left using a speaker, an old failure must not greet the next app.
             in_use = {conf.identifier for other in self.clients for _, conf in other.targets}
-            self.failed -= {conf.identifier for _, conf in targets} - in_use
+            gone = {conf.identifier for _, conf in targets} - in_use
+            self.failed -= gone
+            for identifier in gone:
+                self.dropped.pop(identifier, None)
             log.info("Client disconnected: %s", label)
 
 

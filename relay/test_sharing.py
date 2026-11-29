@@ -604,6 +604,153 @@ def speaker(name, address, port, info):
                                  address=address, device_info=DeviceInfo(info), get_service=lambda protocol: service)
 
 
+async def test_watching_a_real_connection():
+    """Checked against pyatv's own connection class over a real socket: a close from the
+    far end is noticed, and our own close is not mistaken for it."""
+    accepted = []
+
+    async def serve_one(reader, writer):
+        accepted.append(writer)
+
+    server = await asyncio.start_server(serve_one, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    raop = r.live_pcm.raop
+    saved = raop.http_connect
+    try:
+        r.live_pcm.watch_connections()
+        patched = raop.http_connect
+        r.live_pcm.watch_connections()
+        assert raop.http_connect is patched, "patching twice must not stack"
+
+        for far_end_closes in (True, False):
+            accepted.clear()
+            watch = r.live_pcm.SessionWatch("A")
+            r.live_pcm.session_watch.set(watch)
+            connection = await raop.http_connect("127.0.0.1", port)
+            await asyncio.sleep(0.1)
+            assert not watch.lost
+            if far_end_closes:
+                accepted[0].close()
+            else:
+                connection.close()
+            await asyncio.sleep(0.2)
+            assert watch.lost == far_end_closes, (far_end_closes, watch.lost, watch.error)
+            assert watch.closed_by_speaker == far_end_closes, watch.error
+            if far_end_closes:  # pyatv says goodbye to a dead connection; that must only raise
+                try:
+                    await connection.send_and_receive("POST", "/feedback")
+                except Exception:
+                    pass
+                else:
+                    raise AssertionError("sending on a lost connection should fail")
+                connection.close()
+            else:
+                accepted[0].close()
+    finally:
+        r.live_pcm.session_watch.set(None)
+        raop.http_connect = saved
+        server.close()
+
+    network = r.live_pcm.SessionWatch()
+    network.lost, network.error = True, OSError("network is unreachable")
+    assert not network.closed_by_speaker
+
+
+async def test_source_ends_when_the_connection_is_lost():
+    reader = asyncio.StreamReader()
+    reader.watch = r.live_pcm.SessionWatch("A")
+    source = await r.live_pcm._open_live_source(reader, 44100, 2, 2)
+    reader.feed_data(loud())
+    assert await source.readframes(352)  # silence or sound, but the session goes on
+    reader.watch.lost = True
+    assert await source.readframes(352) == r.live_pcm.AudioSource.NO_FRAMES
+    await source.close()
+
+
+async def play(ws, seconds):
+    for _ in range(round(seconds / 0.05)):
+        await ws.send(loud()); await asyncio.sleep(0.05)
+
+
+async def lose_session(relay, error=None):
+    """The speaker's end of the connection goes away under a running session."""
+    slot = relay.slots["a"]
+    slot.reader.watch.accepted = True
+    slot.reader.watch.lost, slot.reader.watch.error = True, error
+    slot.reader.feed_eof()  # what live_pcm's NO_FRAMES does to the real session
+    await slot.task
+
+
+async def test_speaker_taken_from_outside():
+    """Something outside the relay takes a speaker, which closes our session. Music that
+    keeps playing must not grab it back; pausing and playing again, or a new cast, does.
+    A network failure, or a speaker that has gone, is still retried."""
+    answering = [True]
+
+    async def fake_scan(loop, timeout, hosts=None):
+        assert hosts == ["1.1.1.1"], hosts
+        return [receiver("A")] if answering[0] else []
+
+    relay = r.Relay([], "tok")
+    relay.devices = [dev("A")]
+    relay.scanned_at = time.monotonic() + 1e9
+    relay.IDLE_S = 0.6
+    relay.RECLAIM_GAP_S = 0.2
+    relay.TAKEOVER_S = 0.3
+    relay.RETRY_S = 0.4
+    saved = r.pyatv.scan
+    r.pyatv.scan = fake_scan
+    events.clear()
+    janitor = asyncio.create_task(relay.janitor())
+    try:
+        async with serve(relay.handler, "127.0.0.1", 0) as server:
+            port = server.sockets[0].getsockname()[1]
+            url = f"ws://127.0.0.1:{port}/?token=tok&target=A"
+            phone = await connect(url)
+            await play(phone, 0.2)
+            await lose_session(relay)
+            await play(phone, 1.5)
+            await phone.send(quiet()); await asyncio.sleep(0.3)  # shorter than IDLE_S
+            await play(phone, 0.8)
+            assert not relay.slots and events.count(("start", "A")) == 1, events
+            got = await notices(phone)
+            assert got == [{"type": "speakers", "taken": ["A"], "unreachable": [],
+                            "outside": ["A"]}], got
+            await asyncio.sleep(0.9)  # a real pause
+            await play(phone, 0.1)
+            assert not relay.slots, "a short sound after a pause must not grab it either"
+            await play(phone, 0.6)
+            assert "a" in relay.slots and relay.dropped == {}, (relay.slots, relay.dropped)
+            got = await notices(phone)
+            assert got[-1] == {"type": "speakers", "taken": [], "unreachable": []}, got
+
+            # a new cast takes it back too, with nothing left over from the old one
+            await lose_session(relay)
+            await play(phone, 0.2)
+            assert relay.dropped
+            await phone.close(); await asyncio.sleep(0.2)
+            assert relay.dropped == {}, relay.dropped
+            phone = await connect(url)
+            await play(phone, 0.2)
+            assert "a" in relay.slots, relay.slots
+
+            # the network dropping out is retried while the music plays on
+            await lose_session(relay, OSError("network is unreachable"))
+            await play(phone, 1.2)
+            assert "a" in relay.slots and relay.dropped == {}, (relay.slots, relay.dropped)
+
+            # so is a speaker that closed the session and then stopped answering
+            answering[0] = False
+            await notices(phone)
+            await lose_session(relay)
+            await play(phone, 1.2)
+            assert "a" in relay.slots and relay.dropped == {}, (relay.slots, relay.dropped)
+            await phone.close(); await asyncio.sleep(0.2)
+    finally:
+        janitor.cancel()
+        r.pyatv.scan = saved
+
+
 async def get_devices(port):
     def fetch():
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/devices?token=tok", timeout=5) as response:
@@ -879,6 +1026,9 @@ async def main():
     test_parse_delay()
     await test_changing_the_delay_restarts_the_session()
     await test_takeover_needs_sustained_sound()
+    await test_watching_a_real_connection()
+    await test_source_ends_when_the_connection_is_lost()
+    await test_speaker_taken_from_outside()
     await test_devices_fields()
     test_lan_addresses()
     await test_advertise()
