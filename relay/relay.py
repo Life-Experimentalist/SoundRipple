@@ -26,25 +26,35 @@ more network trouble, lower plays sooner. The text frame {"type": "delay",
 "ms": N} changes it while connected, which restarts the client's speaker
 sessions. Without a delay the --latency-ms, --buffer-ms and --prebuffer-ms
 options apply. GET /devices?token=SECRET returns the
-receivers found on the network as JSON, for a client to offer as a choice.
+receivers found on the network as JSON, for a client to offer as a choice. Each
+has name, address, id, model, pairing, model_name (empty if unknown), port (its
+AirPlay RAOP port), default (matches a --target) and in_use (a client of this
+relay is playing on it).
+
+--advertise announces the relay on the home network over mDNS as
+_audiobridge._tcp.local. (off unless given; the record never holds the token).
 
 Run:  python relay.py --target "Entertainment Room" --token SECRET
       python relay.py --list
+      python relay.py --show-setup     # the addresses to paste into an app
 """
 import argparse
 import asyncio
 import errno
 import hmac
+import ipaddress
 import json
 import logging
 import os
+import secrets
+import sys
 import time
 from array import array
 from http import HTTPStatus
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 import pyatv
-from pyatv.const import PairingRequirement, Protocol
+from pyatv.const import DeviceModel, PairingRequirement, Protocol
 from websockets.asyncio.server import serve
 
 import live_pcm
@@ -101,6 +111,107 @@ def frame_delay(message):
     if not isinstance(data, dict) or data.get("type") != "delay" or type(data.get("ms")) is not int:
         return None
     return clamp_delay(data["ms"])
+
+
+# Home networks use these private ranges.
+LAN_NETWORKS = tuple(map(ipaddress.ip_network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
+# Container, VM and VPN interfaces use those ranges too, so they are skipped by name:
+# these anywhere in the name or description, or those at the start of it.
+NOT_LAN_PARTS = ("flannel", "cni", "docker", "veth", "tun", "tailscale", "warp", "vpn", "wireguard",
+                 "zerotier", "virtual", "vmware", "hyper-v", "podman", "cilium", "kube")
+NOT_LAN_STARTS = ("br-", "virbr", "wg", "zt", "tap", "ppp", "cali")
+
+
+def lan_addresses(adapters=None):
+    """This machine's IPv4 addresses on the home network."""
+    if adapters is None:
+        import ifaddr
+        adapters = ifaddr.get_adapters()
+    found = []
+    for adapter in adapters:
+        for ip in adapter.ips:
+            # On Windows the adapter's name is an id, so the two descriptive names matter.
+            names = [n.lower() for n in (adapter.name, adapter.nice_name, ip.nice_name)]
+            if any(n.startswith(NOT_LAN_STARTS) or any(p in n for p in NOT_LAN_PARTS) for n in names):
+                continue
+            if isinstance(ip.ip, str) and any(  # IPv6 addresses are not strings
+                    ipaddress.ip_address(ip.ip) in network for network in LAN_NETWORKS):
+                found.append(ip.ip)
+    return list(dict.fromkeys(found))
+
+
+def parse_lan_address(text):
+    return str(ipaddress.IPv4Address(text))
+
+
+MDNS_TYPE = "_audiobridge._tcp.local."
+
+
+async def advertise(port, host, named=None):
+    """Announce the relay over mDNS until cancelled. A failure is logged, never raised.
+    The record holds a fixed name, a made-up host name, LAN addresses and the port."""
+    try:
+        from zeroconf import IPVersion
+        from zeroconf.asyncio import AsyncServiceInfo, AsyncZeroconf
+
+        # With --host naming one address, only that one reaches the relay.
+        addresses = named or [a for a in lan_addresses() if host in ("", "0.0.0.0", a)]
+        if not addresses:
+            log.warning("Not advertising: no home network address to use (see --lan-address)")
+            return
+        # Not this machine's host name, which can carry its owner's name.
+        info = AsyncServiceInfo(MDNS_TYPE, "AudioBridge relay." + MDNS_TYPE, port=port,
+                                parsed_addresses=addresses,
+                                server=f"audiobridge-{secrets.token_hex(4)}.local.")
+        zc = AsyncZeroconf(interfaces=addresses, ip_version=IPVersion.V4Only)
+        try:
+            await (await zc.async_register_service(info, allow_name_change=True))
+            log.info("Advertising %s port %d on %s", MDNS_TYPE, port, ", ".join(addresses))
+            await asyncio.Future()
+        finally:
+            await zc.async_close()
+    except Exception:
+        log.exception("Could not advertise the relay, which keeps running without it")
+
+
+def find_token(given, environ, env_path):
+    """The token from --token, else AUDIOBRIDGE_TOKEN, else the relay.env file, else None."""
+    token = given or environ.get("AUDIOBRIDGE_TOKEN")
+    if token:
+        return token
+    try:
+        with open(env_path, encoding="utf-8-sig") as f:
+            for line in f:
+                key, _, value = line.strip().partition("=")
+                if key == "AUDIOBRIDGE_TOKEN":
+                    token = value.strip().strip("\"'")
+    except FileNotFoundError:
+        pass
+    return token or None
+
+
+NO_TOKEN = """No token found. A token is the password your apps use to reach the relay.
+Make one:
+    python3 -c "import secrets; print(secrets.token_urlsafe(32))"
+Then save it in a file named relay.env next to relay.py, as one line:
+    AUDIOBRIDGE_TOKEN=the-text-you-got
+A relay you start by hand does not read relay.env: give it the same token with --token."""
+
+
+def show_setup(token, addresses, port, out):
+    """Print the address lines to paste into an app. They hold the token, so they go
+    only to a terminal window: never to a service log, a pipe or a file."""
+    if not out.isatty():
+        raise SystemExit("--show-setup prints your secret token, so it only writes to a terminal window. "
+                         "Run it there yourself, without a pipe or a file.")
+    if not token:
+        raise SystemExit(NO_TOKEN)
+    if not addresses:
+        raise SystemExit("No home network address found. If you know this machine's address, "
+                         "add --lan-address followed by that address.")
+    print("Warning: these lines contain your secret token. Do not share or post them.", file=out)
+    for address in addresses:
+        print(f"ws://{address}:{port}/?token={quote(token, safe='')}", file=out)
 
 
 class Client:
@@ -279,14 +390,25 @@ class Relay:
         if not self._token_ok(query):
             return connection.respond(HTTPStatus.UNAUTHORIZED, "bad token\n")
         devices = await self.scan(force="refresh" in query)
+        defaults = {m.identifier for m in map(self._match, self.default_targets) if m is not None}
+        now = asyncio.get_running_loop().time()
         body = json.dumps([
             {"name": d.name, "address": str(d.address), "id": d.identifier,
-             "model": d.device_info.raw_model or "", "pairing": self._pairing_state(d)}
+             "model": d.device_info.raw_model or "", "pairing": self._pairing_state(d),
+             "model_name": "" if d.device_info.model == DeviceModel.Unknown else d.device_info.model_str,
+             "port": d.get_service(Protocol.RAOP).port,
+             "default": d.identifier in defaults,
+             "in_use": self._in_use(d.identifier, now)}
             for d in sorted(devices, key=lambda d: d.name.lower())
         ])
         response = connection.respond(HTTPStatus.OK, body)
         response.headers["Content-Type"] = "application/json"
         return response
+
+    def _in_use(self, identifier, now):
+        """Whether a client is playing on a speaker. A session held through a pause does not count."""
+        slot = self.slots.get(identifier)
+        return slot is not None and not slot.task.done() and now - slot.owner.last_audible <= self.IDLE_S
 
     def _pairing_state(self, conf):
         """"needed" (shows a code, not paired yet), "paired", "unsupported" or "none"."""
@@ -541,7 +663,19 @@ async def main():
     ap.add_argument("--credentials", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "credentials.json"),
                     help="pairing credentials saved by pair.py, for receivers that ask for a code")
     ap.add_argument("--token", default=os.environ.get("AUDIOBRIDGE_TOKEN"))
+    ap.add_argument("--advertise", action="store_true",
+                    help="announce the relay on the home network over mDNS (default: off)")
+    ap.add_argument("--lan-address", action="append", type=parse_lan_address, metavar="IP",
+                    help="home network address for --advertise and --show-setup, instead of the ones "
+                         "found; repeat for several")
+    ap.add_argument("--show-setup", action="store_true",
+                    help="print the addresses to paste into an app, secret token included, and exit")
     args = ap.parse_args()
+    if args.show_setup:
+        env_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "relay.env")
+        show_setup(find_token(args.token, os.environ, env_path),
+                   args.lan_address or lan_addresses(), args.port, sys.stdout)
+        return
     if args.list:
         await list_devices()
         return
@@ -553,7 +687,18 @@ async def main():
     live_pcm.enable(args.latency_ms, args.buffer_ms, args.prebuffer_ms)
     relay = Relay(args.target, args.token, args.volume, load_credentials(args.credentials), args.udp_ports)
     await relay.scan()
-    await run(relay, args.host, args.port)
+    adverts = []
+
+    def listening(port):
+        if args.advertise:
+            adverts.append(asyncio.create_task(advertise(port, args.host, args.lan_address)))
+
+    try:
+        await run(relay, args.host, args.port, listening)
+    finally:
+        for task in adverts:
+            task.cancel()
+        await asyncio.gather(*adverts, return_exceptions=True)
 
 
 if __name__ == "__main__":

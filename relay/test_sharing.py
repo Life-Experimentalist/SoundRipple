@@ -1,11 +1,25 @@
 """Two clients sharing speakers: runs the real relay handler with a fake AirPlay layer."""
 import asyncio
+import contextlib
 import errno
+import io
 import json
+import logging
+import os
+import re
+import socket
 import struct
+import sys
+import tempfile
 import types
 import time
+import urllib.request
+from urllib.parse import parse_qs, urlsplit
 
+import zeroconf.asyncio
+from pyatv.const import DeviceModel, PairingRequirement
+from pyatv.interface import DeviceInfo
+from pyatv.protocols.raop.protocols import StreamContext
 from websockets.asyncio.client import connect
 from websockets.asyncio.server import serve
 
@@ -555,6 +569,224 @@ async def test_takeover_needs_sustained_sound():
         await phone.close(); await laptop.close(); await asyncio.sleep(0.2)
 
 
+def speaker(name, address, port, info):
+    service = types.SimpleNamespace(port=port, pairing=PairingRequirement.NotNeeded)
+    return types.SimpleNamespace(name=name, identifier="id-" + name, all_identifiers=["id-" + name, "alt-" + name],
+                                 address=address, device_info=DeviceInfo(info), get_service=lambda protocol: service)
+
+
+async def get_devices(port):
+    def fetch():
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/devices?token=tok", timeout=5) as response:
+            return json.loads(response.read())
+    return await asyncio.to_thread(fetch)
+
+
+async def test_devices_fields():
+    relay = r.Relay(["ALT-Kitchen", "10.0.0.3", "not there"], "tok")
+    relay.devices = [speaker("Den", "10.0.0.1", 7000, {DeviceInfo.MODEL: DeviceModel.HomePodMini,
+                                                       DeviceInfo.RAW_MODEL: "AudioAccessory5,1"}),
+                     speaker("Kitchen", "10.0.0.2", 7001, {DeviceInfo.RAW_MODEL: "SomeBox1,1"}),
+                     speaker("Office", "10.0.0.3", 5000, {})]
+    relay.scanned_at = time.monotonic() + 1e9
+    relay.IDLE_S = 0.5
+    async with serve(relay.handler, "127.0.0.1", 0, process_request=relay.process_request) as server:
+        port = server.sockets[0].getsockname()[1]
+        got = await get_devices(port)
+        assert got[0] == {"name": "Den", "address": "10.0.0.1", "id": "id-Den", "model": "AudioAccessory5,1",
+                          "pairing": "none", "model_name": "HomePod Mini", "port": 7000,
+                          "default": False, "in_use": False}, got[0]
+        assert [(d["model"], d["model_name"], d["port"], d["default"]) for d in got[1:]] == [
+            ("SomeBox1,1", "", 7001, True), ("", "", 5000, True)], got
+        phone = await connect(f"ws://127.0.0.1:{port}/?token=tok&target=Den")
+        await phone.send(loud()); await asyncio.sleep(0.05)
+        assert [d["in_use"] for d in await get_devices(port)] == [True, False, False]
+        await asyncio.sleep(0.7)  # paused: the session is held, but nobody is playing
+        assert "id-Den" in relay.slots
+        assert not any(d["in_use"] for d in await get_devices(port))
+        await phone.close(); await asyncio.sleep(0.2)
+
+
+def adapter(name, *ips, description=None, friendly=None):
+    return types.SimpleNamespace(name=name, nice_name=description or name,
+                                 ips=[types.SimpleNamespace(ip=ip, nice_name=friendly or name) for ip in ips])
+
+
+def test_lan_addresses():
+    skipped = ["docker0", "br-1a2b3c", "veth99", "flannel.1", "cni0", "tun0", "utun3", "tailscale0",
+               "CloudflareWARP", "warp0", "wg0", "ztabc123", "virbr0", "tap0", "ppp0", "cali1234",
+               "kube-ipvs0", "podman0", "cilium_host"]
+    adapters = [adapter(name, "172.18.0.1") for name in skipped]
+    adapters += [
+        adapter("lo", "127.0.0.1"),
+        adapter("eth0", ("fd00::1", 0, 0), "192.168.1.50", "169.254.3.4", "203.0.113.7", "100.100.1.1"),
+        adapter("br0", "10.1.2.3"),
+        adapter("wlan0", "172.20.0.9", "192.168.1.50"),
+        # Windows: the name is an id, the others are descriptions.
+        adapter("{A}", "10.9.0.1", description="Wintun Userspace Tunnel", friendly="Work"),
+        adapter("{B}", "172.16.0.2", description="Cloudflare WARP Interface Tunnel", friendly="CloudflareWARP"),
+        adapter("{C}", "172.30.0.1", description="Hyper-V Virtual Ethernet Adapter", friendly="vEthernet (WSL)"),
+        adapter("{D}", "10.64.0.1", description="Some Adapter", friendly="Tailscale"),
+        adapter("{E}", "192.168.0.20", description="Intel(R) Wi-Fi 6E AX211 160MHz", friendly="Wi-Fi"),
+    ]
+    got = r.lan_addresses(adapters)
+    assert got == ["192.168.1.50", "10.1.2.3", "172.20.0.9", "192.168.0.20"], got
+
+
+class FakeZeroconf:
+    made = []
+
+    def __init__(self, interfaces, ip_version):
+        self.interfaces, self.info, self.closed = interfaces, None, False
+        FakeZeroconf.made.append(self)
+
+    async def async_register_service(self, info, allow_name_change=False):
+        self.info = info
+
+        async def announced():
+            pass
+
+        return announced()
+
+    async def async_close(self):
+        self.closed = True
+
+
+class NoZeroconf(FakeZeroconf):
+    async def async_register_service(self, info, allow_name_change=False):
+        raise OSError("mDNS is not available")
+
+
+async def test_advertise():
+    real = zeroconf.asyncio.AsyncZeroconf, r.lan_addresses
+    zeroconf.asyncio.AsyncZeroconf = FakeZeroconf
+    r.lan_addresses = lambda: ["192.168.1.50", "10.1.2.3"]
+    try:
+        for host, named, want in (("0.0.0.0", None, ["192.168.1.50", "10.1.2.3"]),
+                                  ("10.1.2.3", None, ["10.1.2.3"]),
+                                  ("0.0.0.0", ["10.7.7.7"], ["10.7.7.7"])):
+            FakeZeroconf.made.clear()
+            task = asyncio.create_task(r.advertise(8765, host, named))
+            await asyncio.sleep(0.05)
+            zc, = FakeZeroconf.made
+            info = zc.info
+            assert zc.interfaces == want and info.parsed_addresses() == want, (zc.interfaces, want)
+            assert (info.type, info.name, info.port) == (
+                "_audiobridge._tcp.local.", "AudioBridge relay._audiobridge._tcp.local.", 8765), info
+            # no TXT data at all, so nothing to carry the token or anything about the user
+            assert info.properties == {} and info.text in (b"", b"\x00"), (info.properties, info.text)
+            assert re.fullmatch(r"audiobridge-[0-9a-f]{8}\.local\.", info.server), info.server
+            assert not zc.closed
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            assert zc.closed
+        FakeZeroconf.made.clear()
+        await asyncio.wait_for(r.advertise(8765, "127.0.0.1"), 1)  # only this machine: nothing to announce
+        assert not FakeZeroconf.made
+        zeroconf.asyncio.AsyncZeroconf = NoZeroconf
+        await asyncio.wait_for(r.advertise(8765, "0.0.0.0"), 1)  # returns, does not raise
+        assert FakeZeroconf.made[-1].closed
+    finally:
+        zeroconf.asyncio.AsyncZeroconf, r.lan_addresses = real
+
+
+async def test_failed_advertisement_leaves_the_relay_running():
+    """Through main(). The credentials path does not exist, so no real file is read."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    tried = []
+
+    def broken(**kwargs):
+        tried.append(kwargs["interfaces"])
+        raise OSError("mDNS is not available")
+
+    async def nothing(loop, timeout, hosts=None):
+        return []
+
+    saved = zeroconf.asyncio.AsyncZeroconf, r.pyatv.scan, sys.argv, r.live_pcm.raop.open_source
+    reset = StreamContext.reset
+    zeroconf.asyncio.AsyncZeroconf, r.pyatv.scan = broken, nothing
+    try:
+        for extra, expected in (([], []), (["--advertise"], [["10.0.0.5"]])):
+            tried.clear()
+            sys.argv = ["relay.py", "--token", "tok", "--host", "127.0.0.1", "--port", str(port),
+                        "--credentials", os.path.join(tempfile.gettempdir(), "audiobridge-test-no-such-file"),
+                        "--lan-address", "10.0.0.5"] + extra
+            task = asyncio.create_task(r.main())
+            await asyncio.sleep(0.5)
+            assert not task.done() and await get_devices(port) == []
+            assert tried == expected, ("advertising is off unless asked for", tried)
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+    finally:
+        zeroconf.asyncio.AsyncZeroconf, r.pyatv.scan, sys.argv, r.live_pcm.raop.open_source = saved
+        StreamContext.reset = reset
+
+
+class Terminal(io.StringIO):
+    def isatty(self):
+        return True
+
+
+def test_find_token():
+    """Uses a temporary relay.env with made-up tokens only."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "relay.env")
+        assert r.find_token(None, {}, path) is None
+        with open(path, "w", encoding="utf-8-sig") as f:  # Notepad may add this mark
+            f.write('AUDIOBRIDGE_TOKEN="fake-file"\n')
+        assert r.find_token(None, {}, path) == "fake-file"
+        assert r.find_token(None, {"AUDIOBRIDGE_TOKEN": "fake-environ"}, path) == "fake-environ"
+        assert r.find_token("fake-given", {"AUDIOBRIDGE_TOKEN": "fake-environ"}, path) == "fake-given"
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("# AUDIOBRIDGE_TOKEN=old\nOTHER=1\nAUDIOBRIDGE_TOKEN=\n")
+        assert r.find_token(None, {}, path) is None
+
+
+def refusal(*args):
+    try:
+        r.show_setup(*args)
+    except SystemExit as ex:
+        return str(ex)
+    raise AssertionError("did not stop")
+
+
+def test_show_setup():
+    out = Terminal()
+    r.show_setup("fake&a b+c", ["10.0.0.5", "192.168.1.50"], 9000, out)
+    lines = out.getvalue().splitlines()
+    assert lines[0].startswith("Warning:") and lines[1:] == [
+        "ws://10.0.0.5:9000/?token=fake%26a%20b%2Bc", "ws://192.168.1.50:9000/?token=fake%26a%20b%2Bc"], lines
+    assert parse_qs(urlsplit(lines[1]).query)["token"] == ["fake&a b+c"], "the relay must read it back"
+    log_file = io.StringIO()  # a service log, a pipe or a file is not a terminal
+    assert "fake-token" not in refusal("fake-token", ["10.0.0.5"], 9000, log_file) and not log_file.getvalue()
+    assert "relay.env" in refusal(None, ["10.0.0.5"], 9000, Terminal())
+    assert "--lan-address" in refusal("fake-token", [], 9000, Terminal())
+
+
+async def test_show_setup_command():
+    """--show-setup prints and exits without scanning, serving or logging the token."""
+    async def must_not_scan(*args, **kwargs):
+        raise AssertionError("scanned")
+
+    logged = io.StringIO()
+    handler = logging.StreamHandler(logged)
+    logging.getLogger().addHandler(handler)
+    saved = r.pyatv.scan, sys.argv
+    r.pyatv.scan = must_not_scan
+    sys.argv = ["relay.py", "--show-setup", "--token", "fake-token", "--lan-address", "10.0.0.5"]
+    out = Terminal()
+    try:
+        with contextlib.redirect_stdout(out):
+            await asyncio.wait_for(r.main(), 2)
+    finally:
+        r.pyatv.scan, sys.argv = saved
+        logging.getLogger().removeHandler(handler)
+    assert out.getvalue().splitlines()[1:] == ["ws://10.0.0.5:8765/?token=fake-token"], out.getvalue()
+    assert "fake-token" not in logged.getvalue()
+
+
 async def main():
     r.Relay._play = fake_play
     relay = r.Relay([], "tok")
@@ -617,6 +849,13 @@ async def main():
     test_parse_delay()
     await test_changing_the_delay_restarts_the_session()
     await test_takeover_needs_sustained_sound()
+    await test_devices_fields()
+    test_lan_addresses()
+    await test_advertise()
+    test_find_token()
+    test_show_setup()
+    await test_show_setup_command()
+    await test_failed_advertisement_leaves_the_relay_running()
     print("ok")
 
 

@@ -8,4 +8,7 @@ dependencies = [
     # srptools 2.x changed its API and breaks pyatv's AirPlay pairing.
     "srptools==1.0.1",
     "websockets>=15",
+    # mDNS for --advertise, and the network interface list. pyatv needs both too.
+    "zeroconf>=0.129.0",
+    "ifaddr>=0.1.7",
 ]

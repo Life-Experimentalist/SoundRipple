@@ -207,16 +207,20 @@ name = "audiobridge-relay"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
+    { name = "ifaddr" },
     { name = "pyatv" },
     { name = "srptools" },
     { name = "websockets" },
+    { name = "zeroconf" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "ifaddr", specifier = ">=0.1.7" },
     { name = "pyatv", specifier = ">=0.18.0" },
     { name = "srptools", specifier = "==1.0.1" },
     { name = "websockets", specifier = ">=15" },
+    { name = "zeroconf", specifier = ">=0.129.0" },
 ]
 
 [[package]]

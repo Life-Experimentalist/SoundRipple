@@ -20,6 +20,8 @@ The Android app needs a relay. The Windows app does not need a separate one when
 
 ## Run the relay
 
+New to this? [docs/SETUP.md](docs/SETUP.md) goes through it in plain steps. For help from Claude, there is a skill in [skills/audiobridge-relay-setup](skills/audiobridge-relay-setup/SKILL.md).
+
 ```bash
 cd relay
 uv run python relay.py --list                       # show the AirPlay speakers on the network
@@ -27,6 +29,8 @@ uv run python relay.py --target "Living Room" --token CHOOSE_A_LONG_SECRET
 ```
 
 Useful options: `--target` (repeat for several speakers; used when a client does not pick any), `--volume 20`, `--port 8765`, `--latency-ms 200`. The token can also be set with `AUDIOBRIDGE_TOKEN`.
+
+`relay.py --show-setup` prints the address lines to paste into an app, then exits. They include your secret token. It takes the token from `--token`, `AUDIOBRIDGE_TOKEN` or a `relay.env` next to `relay.py`; add `--port` if the relay does not use 8765. `--advertise` (off by default) announces the relay on the home network over mDNS as `_audiobridge._tcp.local.`, without the token. No app looks for it yet. `--lan-address IP` sets the address for both when the ones found are not right.
 
 Some receivers, an Apple TV for example, refuse a stream until you pair once with a code shown on their screen:
 
