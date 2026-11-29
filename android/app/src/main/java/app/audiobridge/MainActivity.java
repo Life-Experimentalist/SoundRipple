@@ -59,6 +59,8 @@ public class MainActivity extends AppCompatActivity {
     private EditText urlField, cfIdField, cfSecretField;
     private Button startButton, appButton, speakerButton;
     private TextView statusView, appHelp, speakerHelp;
+    /** Why the last press of Start led nowhere; empty when there is nothing to say. */
+    private String problem = "";
     private MaterialSwitch muteSwitch, mobileSwitch;
     private Button networkButton;
     private PickerDialog picker;
@@ -74,7 +76,11 @@ public class MainActivity extends AppCompatActivity {
     private final Runnable poll = new Runnable() {
         @Override
         public void run() {
-            statusView.setText(CaptureService.running ? CaptureService.status : idleStatus());
+            if (CaptureService.running) {
+                problem = "";
+            }
+            statusView.setText(CaptureService.running ? CaptureService.status
+                    : problem.isEmpty() ? idleStatus() : problem);
             startButton.setText(CaptureService.running ? "Stop" : "Start casting");
             updateNetworkButton();
             handler.postDelayed(this, 500);
@@ -270,6 +276,12 @@ public class MainActivity extends AppCompatActivity {
                     .setAction(CaptureService.ACTION_DELAY)
                     .putExtra(CaptureService.EXTRA_DELAY, ms));
         }
+    }
+
+    /** Says why a cast could not start. It stays until the button is pressed again or a cast runs. */
+    private void showProblem(String text) {
+        problem = text;
+        statusView.setText(text);
     }
 
     /** What to show while nothing is being cast: why the last cast ended, if it is known. */
@@ -573,14 +585,15 @@ public class MainActivity extends AppCompatActivity {
             startService(new Intent(this, CaptureService.class).setAction(CaptureService.ACTION_STOP));
             return;
         }
+        problem = "";
         String url = urlField.getText().toString().trim();
         if (url.isEmpty()) {
-            statusView.setText("Enter at least one relay address");
+            showProblem("Enter at least one relay address");
             return;
         }
         for (String line : url.split("\\s+")) {
             if (!line.startsWith("ws://") && !line.startsWith("wss://")) {
-                statusView.setText("Each relay address must start with ws:// or wss://");
+                showProblem("Each relay address must start with ws:// or wss://");
                 return;
             }
         }
@@ -621,7 +634,7 @@ public class MainActivity extends AppCompatActivity {
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                 requestCapture();
             } else {
-                statusView.setText("Microphone permission is needed to capture playback audio");
+                showProblem("Microphone permission is needed to capture playback audio");
             }
         }
     }
@@ -633,7 +646,7 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         if (result != RESULT_OK || data == null) {
-            statusView.setText("Screen capture permission was declined");
+            showProblem("Screen capture permission was declined");
             return;
         }
         int uid = -1;
