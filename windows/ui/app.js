@@ -159,51 +159,98 @@ async function chooseSpeakers() {
   openDialog(res.devices, res.via);
 }
 
+// What a receiver is, from the model code in the speaker list: [pattern, icon, name].
+const DEVICE_KINDS = [
+  [/^AudioAccessory(Single)?5,/, "homepod-mini", "HomePod mini"],
+  [/^AudioAccessory6,/, "homepod", "HomePod (2nd generation)"],
+  [/^AudioAccessory/, "homepod", "HomePod"],
+  [/^AppleTV/, "appletv", "Apple TV"],
+  [/^(i?Mac|MacBook)/, "computer", "Mac"],
+  [/^AirPort/, "speaker", "AirPort Express"],
+];
+
+function deviceKind(device) {
+  const hit = DEVICE_KINDS.find(([pattern]) => pattern.test(device.model || ""));
+  return {
+    icon: hit ? hit[1] : "speaker",
+    // an older relay sends no model_name, and the raw code means nothing to a person
+    label: device.model_name || (hit ? hit[2] : "AirPlay speaker"),
+  };
+}
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  node.className = className;
+  if (text) node.textContent = text;
+  return node;
+}
+
+function showPicked() {
+  const n = document.querySelectorAll("#speaker-list input:checked").length;
+  $("speaker-count").textContent =
+    (n === 0 ? "Pick one or more." : n === 1 ? "1 picked." : n + " picked.") + " Audio plays on all of them.";
+}
+
+function speakerTile(row, via) {
+  const tile = el("div", "speaker-row" + (row.missing ? " missing" : ""));
+  const label = el("label", "speaker");
+
+  const stage = el("span", "stage");
+  const icon = el("img", "");
+  icon.src = "devices/" + row.kind.icon + ".svg";
+  icon.alt = "";
+  icon.width = 56;
+  icon.height = 56;
+  stage.append(icon);
+
+  const info = el("span", "info");
+  info.append(el("span", "name", row.name));
+  if (row.kind.label) info.append(el("span", "kind", row.kind.label));
+  if (row.address) info.append(el("span", "address", row.address));
+  const status = el("span", "chip");
+  if (row.missing) status.textContent = "Not found right now";
+  else if (row.needsPairing) {
+    status.textContent = via === "direct" ? "Needs pairing" : "Needs pairing on the relay";
+    status.classList.add("warn");
+  }
+  status.hidden = !status.textContent;
+  info.append(status);
+
+  const box = el("input", "");
+  box.type = "checkbox";
+  box.value = row.name;
+  box.checked = targets.includes(row.name);
+
+  label.append(stage, info, box);
+  tile.append(label);
+  if (row.needsPairing && via === "direct") {
+    const pair = el("button", "btn", "Pair");
+    pair.type = "button";
+    pair.addEventListener("click", () => beginPairing({ name: row.name, button: pair, status, box }));
+    tile.append(pair);
+  }
+  return tile;
+}
+
 // via is who listed the speakers: "direct" this PC, "relay" a relay
 function openDialog(devices, via) {
   $("speaker-default").hidden = via !== "relay";
-  const list = $("speaker-list");
-  list.replaceChildren();
   const known = devices.map((d) => d.name);
   const rows = devices.map((d) => ({
     name: d.name,
-    meta: [d.address, d.model].filter(Boolean).join(", "),
+    address: d.address,
+    kind: deviceKind(d),
     needsPairing: d.pairing === "needed",
   }));
-  targets.filter((t) => !known.includes(t)).forEach((t) => rows.push({ name: t, meta: "not found right now" }));
-  rows.forEach((row) => {
-    const label = document.createElement("label");
-    label.className = "speaker";
-    const box = document.createElement("input");
-    box.type = "checkbox";
-    box.value = row.name;
-    box.checked = targets.includes(row.name);
-    const text = document.createElement("span");
-    const name = document.createElement("div");
-    name.className = "name";
-    name.textContent = row.name;
-    const meta = document.createElement("div");
-    meta.className = "meta";
-    meta.textContent = row.meta;
-    if (row.needsPairing) meta.textContent += via === "direct" ? ", needs pairing" : ", needs pairing on the relay";
-    text.append(name, meta);
-    label.append(box, text);
-    const line = document.createElement("div");
-    line.className = "speaker-row";
-    line.append(label);
-    if (row.needsPairing && via === "direct") {
-      const pair = document.createElement("button");
-      pair.type = "button";
-      pair.className = "btn";
-      pair.textContent = "Pair";
-      pair.addEventListener("click", () => beginPairing({ name: row.name, button: pair, meta, box, base: row.meta }));
-      line.append(pair);
-    }
-    list.appendChild(line);
-  });
+  targets.filter((t) => !known.includes(t)).forEach((t) =>
+    rows.push({ name: t, kind: { icon: "speaker", label: "" }, missing: true }));
+  $("speaker-list").replaceChildren(...rows.map((row) => speakerTile(row, via)));
   endPairing();
   pairNote("", false);
+  showPicked();
   $("speaker-dialog").showModal();
+  const first = document.querySelector("#speaker-list input");
+  if (first) first.focus();  // or a list long enough to scroll takes the focus and draws a box round itself
 }
 
 // Pairing (this PC sending): the receiver shows a code, the user types it here
@@ -252,8 +299,10 @@ async function confirmPairing() {
   endPairing();
   if (error) return pairNote(error, true);
   row.button.remove();
-  row.meta.textContent = row.base + ", paired";
+  row.status.textContent = "Paired";
+  row.status.className = "chip ok";
   row.box.checked = true;
+  showPicked();
   pairNote("Paired with " + row.name, false);
 }
 
@@ -369,6 +418,7 @@ $("pair-code").addEventListener("keydown", (e) => {
   confirmPairing();
 });
 $("speaker-dialog").addEventListener("close", cancelPairing);
+$("speaker-list").addEventListener("change", showPicked);
 ["addresses", "cf-id", "cf-secret"].forEach((id) => $(id).addEventListener("input", saveSoon));
 $("device").addEventListener("change", saveSoon);
 $("delay").addEventListener("input", () => showDelay($("delay").value));
