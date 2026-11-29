@@ -5,6 +5,7 @@ Everything else starts with an underscore so pywebview leaves it alone.
 """
 import math
 import threading
+from urllib.parse import parse_qs, urlsplit
 
 import capture
 import client
@@ -15,6 +16,18 @@ NOT_CASTING = "Not casting"
 NO_SPEAKER_CHOSEN = "Choose at least one speaker first"
 LOOKING = "Looking for the relay"
 ROUTE_KEYS = ("mode", "addresses", "cf_id", "cf_secret")  # what decides where sound goes
+
+
+def phone_relay(address):
+    """One saved relay address, taken apart for the "Set up your phone" panel."""
+    try:
+        parts = urlsplit(address)
+        host = parts.hostname or ""
+        token = parse_qs(parts.query).get("token", [""])[0]
+    except ValueError:
+        host, token = "", ""
+    only_here = host in ("localhost", "::1", "0.0.0.0") or host.startswith("127.")
+    return {"name": client.host_of(address), "line": address, "token": token, "only_here": only_here}
 
 
 class Api:
@@ -149,6 +162,15 @@ class Api:
         if found:  # an empty list is more likely a missed scan than no speakers at all
             self.save_settings({"known_speakers": {d["name"]: d.get("model") or "" for d in found}})
         return {"devices": found, "error": error, "via": via}
+
+    # Set up your phone
+
+    def phone_setup(self, addresses):
+        """The relay addresses in the box, as a phone would need them. This PC's own
+        engine is never listed: it listens on 127.0.0.1 only. The answer holds
+        tokens, so it goes to the page and nowhere else."""
+        return [phone_relay(a) for a in client.split_addresses(str(addresses))
+                if not client.check_addresses([a])]
 
     # Pairing (this PC's engine only; a separate relay is paired where it runs)
 

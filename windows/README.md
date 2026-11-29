@@ -94,6 +94,12 @@ Leave "Send through" on "Auto", or switch it to "Relay" to use only the relay an
 
 The status line never shows the token; for a relay it shows only host and port (the address box shows what you typed). If the relay rejects the token or finds none of the chosen speakers, the client stops and says so instead of retrying. When another device takes the speakers, the client stays connected and shows a notice (see below). After 3 seconds of digital silence it stops sending and shows "nothing playing", and it resumes when sound returns. The settings fields are locked while casting.
 
+## Set up your phone
+
+The "Set up your phone" card shows what to type into the phone app to use the same relay as this PC. It lists the host and port of each saved relay address. "Show address and token" reveals the whole line and the token, with copy buttons. The line holds the token, so treat it like a password. The card also tells where to find these on the relay computer.
+
+This PC mode cannot serve a phone: the relay inside the app listens only on 127.0.0.1 and makes a new token each run. The card says so, and the app does not open it to the network. There is no QR code.
+
 ## Speaker notices
 
 The relay (with This PC, the one inside the app) reports speakers it cannot play on right now, and the status line turns into an amber banner with their names: "Another device is playing on NAME" when another client is using a speaker, or "Cannot reach NAME, retrying" when its AirPlay session failed. The banner stays until the relay reports that all is well, the connection drops or you press Stop. The relay checks about once a second, also while the PC is silent.

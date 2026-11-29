@@ -94,6 +94,19 @@ input[type="range"] { width: 100%; margin: 10px 0 0; accent-color: var(--brand);
 .option:has(input:disabled) { color: var(--subtle); cursor: default; }
 .option input:disabled { cursor: default; opacity: 0.5; }
 
+.phone-relay { margin-top: 12px; }
+.phone-relay .name { font-weight: 600; overflow-wrap: anywhere; }
+.phone-relay .row { margin-top: 6px; align-items: flex-start; }
+.phone-relay .row .secret { flex: 1; min-width: 0; margin-top: 0; }
+#phone-show { margin-top: 12px; }
+/* pywebview switches text selection off, and these are there to be copied */
+.secret { display: block; margin-top: 6px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px;
+  overflow-wrap: anywhere; font: 12px/1.5 Consolas, monospace; user-select: text; cursor: text; }
+.steps { margin-top: 12px; }
+.steps summary { cursor: pointer; font-size: 13px; }
+.steps ol { padding-left: 18px; }
+.steps li { margin-bottom: 8px; }
+
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 label.field { display: block; font-weight: 500; margin: 12px 0 6px; }
 label.field:first-child { margin-top: 0; }

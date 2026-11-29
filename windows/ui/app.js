@@ -14,6 +14,8 @@ let starting = false;      // waiting for api.start, which may first look for th
 let delayTimer = null;
 let saveTimer = null;
 let speakersRev = 0;       // goes up when speakers are ticked in the tray menu
+let phoneShown = false;    // the phone panel's lines and tokens, hidden until Show
+let phoneAsked = 0;
 
 function values() {
   const picked = $("device").value;
@@ -88,6 +90,7 @@ function applyMode(choice) {
   $("speakers-help").textContent = MODE_TEXT[choice].speakers;
   speakersNote("", false);
   showTargets();
+  showPhone();
 }
 
 async function switchMode(choice) {
@@ -341,6 +344,66 @@ function closeDialog(result) {
   saveSoon();
 }
 
+// Set up your phone: only a relay on another computer can serve a phone
+
+function phoneNote(count) {
+  const thisPc = "This PC mode listens only on this PC itself (127.0.0.1), with a new token each run, so your phone cannot use it.";
+  if (!count) {
+    const need = " For the phone you need a relay on another computer.";
+    if (mode === "direct") return thisPc + need + " To see its address here, switch Send through to Auto or Relay and enter it under Relay addresses.";
+    return "No relay address is saved. When this PC sends the sound itself, your phone cannot use it." + need
+      + " Enter its address under Relay addresses to see it here.";
+  }
+  const how = " In the phone app, put each line under Relay addresses, one per line.";
+  if (mode === "direct") return thisPc + " What is below is for the relay saved in this app, which is a separate one." + how;
+  if (mode === "auto") return "This is for your saved relay. When this app says it is using This PC, your phone cannot use that." + how;
+  return "This is the relay saved in this app." + how;
+}
+
+async function copyText(text, button) {
+  try {
+    await navigator.clipboard.writeText(text);
+    button.textContent = "Copied";
+  } catch (e) {
+    button.textContent = "Select and press Ctrl+C";
+  }
+}
+
+function secretRow(text, label) {
+  const row = el("div", "row");
+  const copy = el("button", "btn", label);
+  copy.type = "button";
+  copy.addEventListener("click", () => copyText(text, copy));
+  row.append(el("code", "secret", text), copy);
+  return row;
+}
+
+function phoneRelay(relay) {
+  const box = el("div", "phone-relay");
+  box.append(el("div", "name", relay.name));
+  if (relay.only_here) box.append(el("p", "help error", "This address means this PC itself, so a phone cannot use it."));
+  if (phoneShown) {
+    box.append(secretRow(relay.line, "Copy line"));
+    if (relay.token) box.append(el("p", "help", "The token on its own:"), secretRow(relay.token, "Copy token"));
+    else box.append(el("p", "help error", "This address has no token in it."));
+  }
+  return box;
+}
+
+async function showPhone() {
+  const asked = ++phoneAsked;
+  const relays = await api.phone_setup($("addresses").value);
+  if (asked !== phoneAsked) return;  // the box changed while we asked
+  $("phone-note").textContent = phoneNote(relays.length);
+  $("phone-relays").replaceChildren(...relays.map(phoneRelay));
+  $("phone-access").hidden = !relays.length || !$("cf-id").value.trim();
+  $("phone-warning").hidden = !relays.length || !phoneShown;
+  const button = $("phone-show");
+  button.hidden = !relays.length;
+  button.textContent = phoneShown ? "Hide" : "Show address and token";
+  button.setAttribute("aria-expanded", String(phoneShown));
+}
+
 // Tray
 
 // The tray menu ticks speakers too. Take its choice, or the next save would undo it.
@@ -471,6 +534,8 @@ $("speaker-dialog").addEventListener("close", cancelPairing);
 $("speaker-list").addEventListener("change", showPicked);
 ["addresses", "cf-id", "cf-secret"].forEach((id) => $(id).addEventListener("input", saveSoon));
 $("device").addEventListener("change", saveSoon);
+["addresses", "cf-id"].forEach((id) => $(id).addEventListener("input", showPhone));
+$("phone-show").addEventListener("click", () => { phoneShown = !phoneShown; showPhone(); });
 ["keep-in-tray", "start-in-tray"].forEach((id) => $(id).addEventListener("change", trayOptionChanged));
 $("delay").addEventListener("input", () => showDelay($("delay").value));
 $("delay").addEventListener("change", delayLetGo);

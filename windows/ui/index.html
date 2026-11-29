@@ -83,6 +83,25 @@
     <p class="help">Higher means fewer stutters but the sound lags more. Below 200 is untested. Changing it while casting causes a gap of a couple of seconds.</p>
   </section>
 
+  <section class="card live" id="phone-card">
+    <h2>Set up your phone</h2>
+    <p class="help" id="phone-note"></p>
+    <p class="help" id="phone-access" hidden>Your relay is set up with Cloudflare Access here, so the phone also needs the client id and secret. They go under Advanced in the phone app.</p>
+    <div id="phone-relays"></div>
+    <p class="help" id="phone-warning" hidden>Each line holds the token, which is the password to your relay. Do not post it, send it in a chat or screenshot it. Type it into the phone, or move it there in a way only you can read. A copy stays on the Windows clipboard until you copy something else (longer if clipboard history is on). A ws:// address is not encrypted.</p>
+    <button type="button" class="btn" id="phone-show" aria-expanded="false" hidden>Show address and token</button>
+    <details class="steps">
+      <summary>Where to find these on the relay computer</summary>
+      <ol class="help">
+        <li>If you installed the relay with <code>deploy/install.sh</code> (Debian or Ubuntu), run this there:<code class="secret">~/audiobridge/.venv/bin/python ~/audiobridge/relay.py --show-setup</code></li>
+        <li>If you start the relay by hand, run this in its <code>relay</code> folder with your own token. On Windows use PowerShell or Command Prompt.<code class="secret">uv run python relay.py --show-setup --token YOUR_TOKEN</code></li>
+        <li>It prints a whole <code>ws://</code> line, token included, for each home network address. Use the line on the same network as your phone.</li>
+        <li>If the relay uses a port other than 8765, add <code>--port</code> and the number. If the address is wrong or missing, add <code>--lan-address</code> and the right one.</li>
+        <li>After <code>install.sh</code>, the token is also in <code>audiobridge/relay.env</code> in your home folder there, on the line <code>AUDIOBRIDGE_TOKEN=</code>.</li>
+      </ol>
+    </details>
+  </section>
+
   <section class="card live" id="app-card">
     <h2>This app</h2>
     <label class="option"><input type="checkbox" id="keep-in-tray"><span>Keep running in the tray when the window is closed</span></label>
