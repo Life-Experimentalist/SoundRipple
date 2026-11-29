@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- appletv: made by tools/device_icons.py, edit that file instead -->
+  <defs>
+    <radialGradient id="g0" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="28"><stop offset="0" stop-color="#020617" stop-opacity="0.45"/><stop offset="0.55" stop-color="#020617" stop-opacity="0.27"/><stop offset="1" stop-color="#020617" stop-opacity="0"/></radialGradient>
+    <linearGradient id="g1" gradientUnits="userSpaceOnUse" x1="8" y1="40" x2="56" y2="40"><stop offset="0" stop-color="#56637A" stop-opacity="1"/><stop offset="0.49" stop-color="#2F3A4E" stop-opacity="1"/><stop offset="0.51" stop-color="#121A2A" stop-opacity="1"/><stop offset="1" stop-color="#222C3F" stop-opacity="1"/></linearGradient>
+    <linearGradient id="g3" gradientUnits="userSpaceOnUse" x1="18" y1="20" x2="44" y2="42"><stop offset="0" stop-color="#8A96AA" stop-opacity="1"/><stop offset="0.5" stop-color="#475569" stop-opacity="1"/><stop offset="1" stop-color="#263144" stop-opacity="1"/></linearGradient>
+    <radialGradient id="g5" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="15"><stop offset="0" stop-color="#E2E8F0" stop-opacity="0.28"/><stop offset="0.55" stop-color="#E2E8F0" stop-opacity="0.168"/><stop offset="1" stop-color="#E2E8F0" stop-opacity="0"/></radialGradient>
+    <radialGradient id="g6" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="4.5"><stop offset="0" stop-color="#2DD4BF" stop-opacity="0.6"/><stop offset="0.55" stop-color="#2DD4BF" stop-opacity="0.36"/><stop offset="1" stop-color="#2DD4BF" stop-opacity="0"/></radialGradient>
+  </defs>
+  <g transform="translate(32 51) scale(1 0.18)"><path d="M-28 0A28 28 0 1 0 28 0A28 28 0 1 0 -28 0Z" fill="url(#g0)"/></g>
+  <path d="M7.7 29.5L7.7 39.5C7.7 40.6 8.3 41.3 9.4 41.9L28.4 51.4C30.6 52.5 33.4 52.5 35.6 51.4L54.6 41.9C55.7 41.3 56.3 40.6 56.3 39.5L56.3 29.5Z" fill="url(#g1)"/>
+  <path d="M7.7 29.5L7.7 39.5C7.7 40.6 8.3 41.3 9.4 41.9L28.4 51.4C30.6 52.5 33.4 52.5 35.6 51.4L54.6 41.9C55.7 41.3 56.3 40.6 56.3 39.5L56.3 29.5Z" fill="none" stroke="#94A3B8" stroke-opacity="0.4" stroke-width="0.7" stroke-linecap="round"/>
+  <path d="M28.4 18.2C30.6 17.1 33.4 17.1 35.6 18.2L54.6 27.7C56.8 28.8 56.8 30.2 54.6 31.3L35.6 40.8C33.4 41.9 30.6 41.9 28.4 40.8L9.4 31.3C7.2 30.2 7.2 28.8 9.4 27.7Z" fill="url(#g3)"/>
+  <path d="M28.4 18.2C30.6 17.1 33.4 17.1 35.6 18.2L54.6 27.7C56.8 28.8 56.8 30.2 54.6 31.3L35.6 40.8C33.4 41.9 30.6 41.9 28.4 40.8L9.4 31.3C7.2 30.2 7.2 28.8 9.4 27.7Z" fill="none" stroke="#E2E8F0" stroke-opacity="0.5" stroke-width="0.7" stroke-linecap="round"/>
+  <g transform="translate(27 26) scale(1 0.45)"><path d="M-15 0A15 15 0 1 0 15 0A15 15 0 1 0 -15 0Z" fill="url(#g5)"/></g>
+  <g transform="translate(45 41.6) scale(1 1)"><path d="M-4.5 0A4.5 4.5 0 1 0 4.5 0A4.5 4.5 0 1 0 -4.5 0Z" fill="url(#g6)"/></g>
+  <path d="M43.6 41.6A1.4 1.4 0 1 0 46.4 41.6A1.4 1.4 0 1 0 43.6 41.6Z" fill="#99F6E4"/>
+</svg>
