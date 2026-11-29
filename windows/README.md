@@ -17,6 +17,7 @@ The window is a local web page (the `ui` folder: HTML, CSS and JavaScript, no bu
 - `audiobridge_win.py`: starts the window.
 - `api.py`: what the page calls (start, stop, status, speakers, pairing, settings).
 - `tray.py`: the tray icon, its menu, and what closing the window does.
+- `single.py`: keeps it to one running copy.
 - `engine.py`: this PC sending. Runs the relay inside the app and handles pairing.
 - `client.py`: the network side (addresses, reconnect, speakers fetch, settings file).
 - `capture.py`: WASAPI loopback capture and resampling.
@@ -115,6 +116,8 @@ Two settings under "This app", both off at first:
 - **Start minimised to tray.** The app opens with only the icon. It needs the first setting.
 
 AudioBridge does not start itself when you sign in to Windows.
+
+Only one copy runs at a time. Starting it again opens the window of the copy that is already running, also when that one is in the tray. The two find each other through a named object inside your Windows session, so nothing is opened on the network.
 
 ## Closing the window
 

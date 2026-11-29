@@ -8,11 +8,19 @@ import os
 import sys
 import winreg
 
-import webview
+import single
 
-import client
-import tray
-from api import Api
+# A second copy hands over to the first before the slow imports below, which take seconds.
+INSTANCE = single.SingleInstance() if __name__ == "__main__" else None
+if INSTANCE and not INSTANCE.first:
+    INSTANCE.show_first()
+    sys.exit(0)
+
+import webview  # noqa: E402
+
+import client  # noqa: E402
+import tray  # noqa: E402
+from api import Api  # noqa: E402
 
 TITLE = "AudioBridge"
 DARK_BACKGROUND, LIGHT_BACKGROUND = "#171717", "#fcfcfc"
@@ -58,6 +66,8 @@ def main():
         background_color=DARK_BACKGROUND if dark else LIGHT_BACKGROUND)
     icon = tray.Tray(api, window, os.path.join(ui_folder(), "icon.ico"))
     icon.attach()  # it also handles closing: hide to the tray, or shut down
+    if INSTANCE:  # by the time the page has loaded the window can be shown
+        window.events.loaded += lambda: INSTANCE.watch(icon.open)
     try:
         webview.start(icon=os.path.join(ui_folder(), "icon.ico"))  # the built exe has it too
     except Exception as exc:
