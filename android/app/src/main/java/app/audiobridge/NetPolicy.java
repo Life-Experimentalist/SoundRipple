@@ -7,7 +7,7 @@ import java.util.List;
  * Android classes, so it can be tested without a device.
  */
 final class NetPolicy {
-    enum Verdict { ALLOWED, MOBILE_NOT_ALLOWED, DATA_SAVER }
+    enum Verdict { ALLOWED, MOBILE_NOT_ALLOWED, DATA_SAVER, NO_LOCAL_NETWORK }
 
     enum Kind { WIFI_OR_ETHERNET, CELLULAR, OTHER }
 
@@ -26,6 +26,20 @@ final class NetPolicy {
     }
 
     private NetPolicy() {
+    }
+
+    /**
+     * "This phone (no relay)": the speakers have to be on the phone's own network, so what
+     * counts is being on Wi-Fi or Ethernet. Internet access and metering do not matter,
+     * since the audio stays on that network.
+     */
+    static Verdict decideDirect(List<Net> nets) {
+        for (Net n : nets) {
+            if (n.kind == Kind.WIFI_OR_ETHERNET) {
+                return Verdict.ALLOWED;
+            }
+        }
+        return Verdict.NO_LOCAL_NETWORK;
     }
 
     /**

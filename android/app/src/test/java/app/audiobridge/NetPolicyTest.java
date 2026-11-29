@@ -41,6 +41,11 @@ public class NetPolicyTest {
         }
     }
 
+    /** "This phone (no relay)": no switch changes the answer, only being on Wi-Fi or Ethernet. */
+    private static void checkDirect(String name, NetPolicy.Verdict wanted, NetPolicy.Net... nets) {
+        expect(name + ", direct", wanted, NetPolicy.decideDirect(Arrays.asList(nets)));
+    }
+
     private static void expect(String name, NetPolicy.Verdict wanted, NetPolicy.Verdict got) {
         checks++;
         if (wanted != got) {
@@ -68,6 +73,14 @@ public class NetPolicyTest {
         check("other kind, metered", no, yes, saver, other(true));
         check("other kind, unmetered", yes, yes, yes, other(false));
         check("cellular wins over another kind", no, yes, saver, other(false), cell(true));
+
+        NetPolicy.Verdict noLan = NetPolicy.Verdict.NO_LOCAL_NETWORK;
+        checkDirect("nothing known", noLan);
+        checkDirect("home Wi-Fi", yes, wifi(true, false));
+        checkDirect("Wi-Fi without internet while cellular is up", yes, cell(true), wifi(false, false));
+        checkDirect("metered hotspot", yes, wifi(true, true));
+        checkDirect("cellular only", noLan, cell(false));
+        checkDirect("cellular and another kind", noLan, cell(true), other(false));
 
         System.out.println(checks + " checks, " + failures + " failed");
         if (failures > 0) {

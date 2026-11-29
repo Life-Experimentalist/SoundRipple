@@ -46,6 +46,26 @@ final class NetworkCheck {
         }
     }
 
+    /** For "This phone (no relay)": whether the phone is on a network that can hold speakers. */
+    @SuppressWarnings("deprecation") // getAllNetworks, see below.
+    static NetPolicy.Verdict checkDirect(Context context) {
+        try {
+            ConnectivityManager cm = context.getSystemService(ConnectivityManager.class);
+            List<NetPolicy.Net> nets = new ArrayList<>();
+            // All of them: a Wi-Fi without internet is not the active one while mobile data works.
+            for (Network network : cm.getAllNetworks()) {
+                NetworkCapabilities c = cm.getNetworkCapabilities(network);
+                if (c != null && !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                    nets.add(describe(c));
+                }
+            }
+            return NetPolicy.decideDirect(nets);
+        } catch (RuntimeException e) {
+            Log.w("AudioBridge", "Cannot read the network state", e);
+            return NetPolicy.Verdict.ALLOWED;
+        }
+    }
+
     private static NetPolicy.Net describe(NetworkCapabilities c) {
         NetPolicy.Kind kind = c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
                 || c.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ? NetPolicy.Kind.WIFI_OR_ETHERNET
