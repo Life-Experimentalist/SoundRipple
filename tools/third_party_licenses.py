@@ -15,6 +15,7 @@ import os
 import re
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -471,6 +472,149 @@ def rust(report, index, dists):
                "determined, so no notices were copied")
 
 
+ANDROID_LGPL_NOTICE = """\
+NOTICE ABOUT THE LGPL PART
+
+This app contains zeroconf {zeroconf} (python-zeroconf), under the GNU Lesser General
+Public License, version 2.1 or later. Casting without a relay uses it to find speakers.
+Source: https://github.com/python-zeroconf/python-zeroconf
+The build takes the unchanged Python files and COPYING from the published source
+archive (address and SHA-256 in android/app/build.gradle), and they go into the APK
+in compiled form (assets/chaquopy/app.imy).
+
+Its copyright notices and the LGPL text are further down. You may replace it with a
+modified version that works with this app, and you may modify the app for your own
+use for that purpose, including reverse engineering needed to debug such changes.
+AudioBridge's own license does not limit this.
+
+To rebuild the APK with a changed zeroconf you need the AudioBridge application
+source (the android and relay folders). Point the zeroconf address and SHA-256 in
+android/app/build.gradle at your own source archive, then build with Gradle. A
+rebuilt APK is signed with your own key, so the installed app has to be removed first.
+
+This file does not include the source code of AudioBridge or of zeroconf."""
+
+
+def android_python(report, cache):
+    """Chaquopy, CPython and the Python packages. Needs a finished debug build."""
+    pip = REPO / "android/app/build/python/pip/debug/common"
+    infos = sorted(pip.glob("*.dist-info"), key=lambda p: p.name.lower())
+    if not infos:
+        sys.exit("build the Android app first: the installed Python packages are not there")
+    index = []
+
+    report.section("PYTHON PACKAGES (used when casting without a relay)",
+                   "The list is what the debug build installed from android/app/requirements-python.txt.")
+    for info in infos:
+        meta = importlib.metadata.PathDistribution(info).metadata
+        name, ver = meta["Name"], meta["Version"]
+        lic, url = license_name(meta), source_url(meta)
+        notes = []
+        if name == "chaquopy-libffi":
+            lic = "MIT style (from its LICENSE file; the metadata names none)"
+            url = "https://github.com/libffi/libffi (not from the metadata, address not checked)"
+            notes = ["The package also has a LICENSE-BUILDTOOLS file (GPL version 2). It says it covers",
+                     "only build and test tools, which libffi is not derived from. It is not copied here."]
+        index.append((name, ver, lic))
+        report.section(f"{name} {ver}", f"License: {lic}", f"Source: {url}", *notes)
+        files = sorted(f for f in info.rglob("*") if f.is_file() and f.name != "LICENSE-BUILDTOOLS" and (
+            re.match(r"(licen[sc]e|copying|notice|authors)", f.name, re.I)
+            or "licenses" in f.relative_to(info).parts[:-1]))
+        for f in files:
+            rel = f.relative_to(pip).as_posix()
+            report.file(f"{name}: {rel}", f, f"installed package file {rel}")
+        if not files:
+            report.gap(f"{name} {ver} license text", "the installed package ships no license file")
+        if name == "certifi":
+            report.add("", "certifi's cacert.pem is under the Mozilla Public License 2.0. The full MPL 2.0",
+                       "text follows. Its source is the certifi repository named above.")
+            report.text("Mozilla Public License 2.0", mpl_text(), "JDK legal/java.base/public_suffix.md")
+
+    gradle = read(REPO / "android/app/build.gradle")
+    zeroconf = re.search(r"zeroconfVersion = '([^']+)'", gradle).group(1)
+    index.append(("zeroconf", zeroconf, "LGPL 2.1 or later"))
+    report.section(f"zeroconf {zeroconf}", "License: LGPL 2.1 or later (see the notice near the top)",
+                   "Source: https://github.com/python-zeroconf/python-zeroconf")
+    report.file("zeroconf: COPYING", REPO / "android/app/build/generated/zeroconfPython/zeroconf/COPYING")
+
+    chaquopy = re.search(r"'com\.chaquo\.python' version '([^']+)'",
+                         read(REPO / "android/build.gradle")).group(1)
+    poms = [read(p) for p in cache.glob(f"com.chaquo.python.runtime/*/{chaquopy}/*/*.pom")]
+    named = {x for pom in poms for x in re.findall(r"<license>.*?<name>(.*?)</name>", pom, re.S)}
+    if named != {"MIT License"}:
+        sys.exit(f"Chaquopy {chaquopy} runtime has license {named}; add it to the script")
+    index.append(("Chaquopy", chaquopy, "MIT"))
+    report.section(f"Chaquopy {chaquopy} (runs Python inside the app)",
+                   "License: MIT (named in the POM files of its runtime modules)",
+                   "Source: https://github.com/chaquo/chaquopy (address not checked)",
+                   "In the APK: libchaquopy_java.so, the small lib*_chaquopy.so files and its Java and",
+                   "Python bridge code. It also adds a certificate list (assets/chaquopy/cacert.pem),",
+                   "presumably Mozilla's (not verified).")
+    report.gap("Chaquopy MIT license text and copyright line", "its build files on this machine carry no copy")
+
+    bootstrap = next(cache.glob(f"com.chaquo.python.runtime/bootstrap/{chaquopy}/*/*-3.13.imy"))
+    with zipfile.ZipFile(bootstrap) as z:
+        for title, lic, member in [
+            ("pyelftools 0.26", "public domain", "java/_vendor/pyelftools-0.26.dist-info/LICENSE.txt"),
+            ("setuptools 68.2.2 (pkg_resources)", "MIT", "setuptools-68.2.2.dist-info/LICENSE"),
+        ]:
+            index.append((f"{title}, inside Chaquopy", "", lic))
+            report.section(f"{title}, carried inside Chaquopy", f"License: {lic}")
+            body = z.read(member).decode("utf-8").replace("\r\n", "\n").strip("\n")
+            report.text(f"{title}: {member}", body, f"inside {bootstrap.name}")
+    report.gap("licenses of the packages inside that pkg_resources (packaging, jaraco and others)",
+               "Chaquopy's bootstrap archive ships no license files for them")
+
+    version = sorted(p.name for p in cache.glob("com.chaquo.python/target/3.13.*"))[-1].split("-")[0]
+    interpreter = subprocess.run(["uv", "python", "find", "--no-project", "--system", "3.13"],
+                                 check=True, capture_output=True, text=True).stdout.strip()
+    local = subprocess.run([interpreter, "-c", "import platform; print(platform.python_version())"],
+                           check=True, capture_output=True, text=True).stdout.strip()
+    index.append(("CPython", version, "PSF License 2.0 and others"))
+    report.section(f"CPython {version} (interpreter and standard library, as packaged by Chaquopy)",
+                   "License: PSF License Version 2 and the older Python licenses",
+                   "Source: https://www.python.org/ (address not checked against a source download)",
+                   f"The text below comes from a Python {local} install on the build machine, not from",
+                   f"the {version} in the app. The Windows libraries it mentions are not in the app.")
+    report.file(f"CPython {local} LICENSE.txt", Path(interpreter).parent / "LICENSE.txt")
+
+    # Written by hand from the files and version strings in the debug APK.
+    for title, ver, lic, url, files in [
+        ("OpenSSL (libcrypto_python.so, libssl_python.so)", "3.5.9", "Apache License 2.0",
+         "https://github.com/openssl/openssl", [GIT / "openssl/LICENSE"]),
+        ("libffi (probably built into _ctypes: judged from the file, not verified)", "version not determined",
+         "MIT", "https://github.com/libffi/libffi", [GIT / "libffi/LICENSE"]),
+        ("bzip2 (inside _bz2)", "1.0.8", "bzip2 license", "https://sourceware.org/bzip2/", [GIT / "bzip2/LICENSE"]),
+        ("liblzma from XZ Utils (inside _lzma)", "version not determined", "0BSD (older releases: public domain)",
+         "https://github.com/tukaani-project/xz", [GIT / "xz/COPYING", GIT / "xz/COPYING.0BSD"]),
+        ("Expat (inside pyexpat)", "2.8.5", "MIT", "https://github.com/libexpat/libexpat", [GIT / "expat/COPYING"]),
+    ]:
+        short = title.split(" (")[0]
+        index.append((short, ver, lic))
+        report.section(title, f"Version: {ver}", f"License: {lic}", f"Source: {url} (address not checked)",
+                       "The text below is the copy installed with Git for Windows, which may be for a",
+                       "different release of this library.")
+        for f in files:
+            report.file(f"{short}: {f.name}", f)
+    index.append(("SQLite", "3.53.4", "public domain (not verified)"))
+    report.section("SQLite 3.53.4 (libsqlite3_python.so)",
+                   "License: public domain (not verified from a local file)",
+                   "Source: https://www.sqlite.org/ (address not checked)",
+                   "zlib is not listed: the app's Python uses the libz.so that is part of Android.")
+    for what, why in [
+        ("libmpdec license text and copyright line (inside _decimal)", "not found in the places checked"),
+        ("CPython 'Licenses and Acknowledgements for Incorporated Software'",
+         "includes HACL*, Unicode data and others; not covered by LICENSE.txt (list not verified)"),
+        ("llhttp license (inside aiohttp's _http_parser)", "no copy of its own was found in aiohttp's package files"),
+        ("miniaudio's single-file decoders (inside _miniaudio)",
+         "only the miniaudio package's own license is copied; others were not checked"),
+        ("Rust crate and Rust standard library notices (inside cryptography's _rust.so)",
+         "no list of its crates was found in the package, so none were copied"),
+    ]:
+        report.gap(what, why)
+    return index, zeroconf
+
+
 # ---------------------------------------------------------------- Android
 
 def android():
@@ -520,7 +664,7 @@ def android():
     report.section(f"LIBRARIES WITH A JAR OR AAR ({len(code)})", *code)
     report.section(f"LISTED BY GRADLE WITH NO JAR OR AAR IN THE CACHE ({len(empty)})",
                    "Version lists and umbrella modules; they add no code of their own.", *empty)
-    report.section("APACHE LICENSE 2.0 (applies to every library above)")
+    report.section("APACHE LICENSE 2.0 (applies to every Java library above)")
     report.file("Apache License 2.0", APACHE)
     report.section("NOTICE AND LICENSE FILES FOUND INSIDE THE LIBRARY ARCHIVES")
     for label, body, origin in notices:
@@ -531,19 +675,26 @@ def android():
                    "Source of the list: https://publicsuffix.org/list/public_suffix_list.dat",
                    "Source of OkHttp and its build of the list: https://github.com/square/okhttp")
     report.text("Mozilla Public License 2.0", mpl_text(), "JDK legal/java.base/public_suffix.md")
+    index, zeroconf = android_python(report, cache)
 
     head = [
         "THIRD-PARTY LICENSES: AudioBridge for Android",
         "",
-        "AudioBridge itself is under the Apache License 2.0. The libraries below were",
+        "AudioBridge itself is under the Apache License 2.0. The parts below were",
         "written by others and keep their own licenses.",
         "",
-        "The list is Gradle's releaseRuntimeClasspath for the app; versions are the ones",
-        "Gradle picked. License names come from each library's POM file. No release APK",
-        "was built or opened to check the list. Libraries that ship no NOTICE or license",
+        "The Java list is Gradle's releaseRuntimeClasspath for the app; versions are the",
+        "ones Gradle picked. License names come from each library's POM file. No release",
+        "APK was built or opened to check it. Libraries that ship no NOTICE or license",
         "file in their archive have none copied here; whether their source trees hold",
         "further notices (for example Kotlin's third-party code) was not checked.",
-        "Written by tools/third_party_licenses.py.",
+        "The Python parts come from a debug build. The list of C libraries beside Python",
+        "was written by hand from the files in the debug APK.",
+        "Written by tools/third_party_licenses.py. \"not verified\" and \"not checked\" mean",
+        "what they say. See the MISSING list.",
+        "", ANDROID_LGPL_NOTICE.format(zeroconf=zeroconf),
+        "", RULE, "PYTHON AND NATIVE PARTS (the Java libraries are listed further down)", RULE,
+        *[f"- {' '.join(filter(None, (n, v)))}: {l}" for n, v, l in index],
     ]
     report.write(REPO / "android/THIRD_PARTY_LICENSES.txt", head)
     print("with archives:", len(code), "without:", len(empty), "notice files:", len(notices))
