@@ -364,5 +364,14 @@
             android:minLines="2"
             android:textAppearance="?attr/textAppearanceBodyLarge"
             android:textColor="?attr/colorOnSurfaceVariant" />
+
+        <Button
+            android:id="@+id/tourButton"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="8dp"
+            android:text="Take the tour" />
     </LinearLayout>
 </ScrollView>

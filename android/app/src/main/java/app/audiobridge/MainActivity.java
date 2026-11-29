@@ -21,6 +21,7 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
@@ -60,6 +61,8 @@ public class MainActivity extends AppCompatActivity {
     static final String START_ALIAS = "app.audiobridge.StartFromTile";
     /** Speaker name to model code, kept so the main screen can draw each chosen speaker. */
     private static final String PREF_MODELS = "target_models";
+    private static final String PREF_TOUR_SEEN = "tour_seen";
+    private static final String STATE_TOUR_STEP = "tour_step";
 
     private EditText urlField, cfIdField, cfSecretField;
     private Button startButton;
@@ -69,6 +72,9 @@ public class MainActivity extends AppCompatActivity {
     private MaterialSwitch muteSwitch, mobileSwitch;
     private Button networkButton;
     private PickerDialog picker;
+    private TourOverlay tour;
+    /** The step the tour is about to open at, or -1. */
+    private int tourPending = -1;
     private Slider delaySlider;
     private TextView delayLabel;
     private boolean delayTouched;
@@ -198,10 +204,40 @@ public class MainActivity extends AppCompatActivity {
         startButton.setOnClickListener(v -> onButton());
         statusView = findViewById(R.id.statusView);
 
+        findViewById(R.id.tourButton).setOnClickListener(v -> startTour(0));
+
+        // On first start, unless the tile asked for a cast. After a recreation, only if it was open.
+        if (state != null) {
+            tourPending = state.getInt(STATE_TOUR_STEP, -1);
+        } else if (!prefs.getBoolean(PREF_TOUR_SEEN, false) && !fromTile(getIntent())) {
+            tourPending = 0;
+        }
+        if (tourPending >= 0) {
+            // Posted: the views are not on screen yet.
+            scroll.post(() -> startTour(tourPending));
+        }
+
         // Not after a recreation, which would ask again.
         if (state == null) {
             startFromTile(getIntent());
         }
+    }
+
+    private void startTour(int step) {
+        tourPending = -1;
+        if (tour != null || (picker != null && picker.isShowing())) {
+            return;
+        }
+        tour = new TourOverlay(this, (ScrollView) findViewById(R.id.scroll), step, () -> {
+            tour = null;
+            prefs.edit().putBoolean(PREF_TOUR_SEEN, true).apply();
+        });
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putInt(STATE_TOUR_STEP, tour != null ? tour.step() : tourPending);
     }
 
     @Override
@@ -213,12 +249,15 @@ public class MainActivity extends AppCompatActivity {
 
     /** Opened by the tile: start with the saved choices. Android still asks for consent. */
     private void startFromTile(Intent intent) {
-        ComponentName component = intent.getComponent();
-        if (component != null && START_ALIAS.equals(component.getClassName())
-                && (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0
-                && !CaptureService.running) {
+        if (fromTile(intent) && !CaptureService.running) {
             onButton();
         }
+    }
+
+    private static boolean fromTile(Intent intent) {
+        ComponentName component = intent.getComponent();
+        return component != null && START_ALIAS.equals(component.getClassName())
+                && (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0;
     }
 
     @Override
