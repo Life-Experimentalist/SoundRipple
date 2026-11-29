@@ -15,4 +15,7 @@ uv run --with pyinstaller pyinstaller --noconfirm --clean --onefile --windowed `
     audiobridge_win.py
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+# License notices ship with the exe. Regenerate them with tools\third_party_licenses.py.
+Copy-Item "$PSScriptRoot\THIRD_PARTY_LICENSES.txt", "$PSScriptRoot\..\LICENSE" "$PSScriptRoot\dist"
+
 Write-Host "Built $PSScriptRoot\dist\AudioBridge.exe"

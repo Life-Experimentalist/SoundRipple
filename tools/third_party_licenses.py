@@ -1,0 +1,564 @@
+"""Writes THIRD_PARTY_LICENSES.txt for the Windows exe and the Android APK.
+
+    python tools/third_party_licenses.py windows <PyInstaller build folder>
+    python tools/third_party_licenses.py android
+
+Run it again after any dependency change. Every license text is copied from a file on
+this machine; a text that cannot be found is listed as MISSING. The versions and file
+paths in the hand-written tables below must be rechecked after an upgrade.
+"""
+import ast
+import glob
+import importlib.metadata
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+HOME = Path.home()
+JDK = Path(os.environ.get("JAVA_HOME", "C:/Program Files/Eclipse Adoptium/jdk-17.0.18.8-hotspot"))
+GIT = Path("C:/Program Files/Git/mingw64/share/licenses")
+CARGO = HOME / ".cargo/registry/src"
+GRADLE = Path("C:/Android/gradle-8.9/bin/gradle.bat")
+RULE = "=" * 78
+
+
+def read(path):
+    text = Path(path).read_bytes().decode("utf-8", errors="replace")
+    return text.replace("\r\n", "\n").strip("\n")
+
+
+class Report:
+    """Collects sections. A text that was already printed is referred to, not repeated."""
+
+    def __init__(self):
+        self.lines, self.printed, self.missing = [], {}, []
+
+    def add(self, *lines):
+        self.lines += lines
+
+    def section(self, title, *lines):
+        self.add("", RULE, title, RULE, *lines)
+
+    def text(self, label, body, origin):
+        key = " ".join(body.split())
+        if key in self.printed:
+            self.add("", f"--- {label}: same text as \"{self.printed[key]}\" above.")
+            return
+        self.printed[key] = label
+        self.add("", f"--- {label}", f"--- copied from: {origin}", "", body)
+
+    def file(self, label, path, origin=None):
+        path = Path(path)
+        if not path.is_file():
+            self.gap(label, f"expected file not found: {path.name}")
+            return
+        self.text(label, read(path), origin or shown(path))
+
+    def gap(self, what, why):
+        self.missing.append(f"{what}: {why}")
+        self.add("", f"MISSING: {what}: {why}")
+
+    def write(self, out, head):
+        gaps = ["", RULE, "MISSING LICENSE TEXTS AND NOTICES", RULE]
+        gaps += [f"- {m}" for m in self.missing] or ["- none"]
+        out.write_text("\n".join(head + gaps + self.lines) + "\n", encoding="utf-8", newline="\r\n")
+        print(f"wrote {out} ({len(self.missing)} MISSING)")
+
+
+def shown(path):
+    """A file path without the user's folder name."""
+    p = Path(path).as_posix()
+    for prefix, name in [(REPO.as_posix(), "<repo>"), (HOME.as_posix(), "<home>")]:
+        if p.lower().startswith(prefix.lower()):
+            return name + p[len(prefix):]
+    return p
+
+
+def crate_dir(name, version):
+    """A local copy of a Rust crate: this version if present, else another one."""
+    exact = glob.glob(f"{CARGO.as_posix()}/*/{name}-{version}")
+    other = sorted(glob.glob(f"{CARGO.as_posix()}/*/{name}-[0-9]*"))
+    found = exact or other[-1:]
+    return Path(found[0]) if found else None
+
+
+# ---------------------------------------------------------------- Windows
+
+def toc_entries(build):
+    entries = {}
+
+    def walk(node):
+        if isinstance(node, tuple) and len(node) == 3 and all(isinstance(i, str) for i in node):
+            entries[(node[0], node[2])] = node[1].replace("\\", "/")
+        elif isinstance(node, (list, tuple)):
+            for item in node:
+                walk(item)
+
+    for name in ("PYZ-00.toc", "PKG-00.toc", "EXE-00.toc"):
+        walk(ast.literal_eval((build / name).read_text(encoding="utf-8")))
+    return entries
+
+
+def classify(entries, build):
+    """Sorts every bundled file into a bucket. Fails if one fits nowhere."""
+    norm = lambda p: os.path.normcase(os.path.normpath(p))
+    site = {re.match(r"(.*?/site-packages)/", p).group(1) for p in entries.values() if "/site-packages/" in p}
+    owner, dists = {}, {}
+    for folder in sorted(site):
+        for dist in importlib.metadata.distributions(path=[folder]):
+            name = dist.metadata["Name"]
+            dists[name] = (dist, Path(folder))
+            for f in dist.files or []:
+                owner[norm(f"{folder}/{f}")] = name
+    python = next(Path(p).parent for (n, _), p in entries.items() if n == "python313.dll")
+    used, other, unknown = {}, {"app": [], "cpython": [], "microsoft": [], "generated": []}, []
+    for (name, kind), path in sorted(entries.items()):
+        base = name.lower()
+        if norm(path) in owner:
+            used.setdefault(owner[norm(path)], []).append((name, kind, path))
+        elif base.startswith(("api-ms-win-", "ucrtbase", "msvcp140", "vcruntime140")):
+            other["microsoft"].append((name, path))
+        elif norm(path).startswith(norm(python) + os.sep):
+            other["cpython"].append((name, path))
+        elif norm(path).startswith(norm(build) + os.sep):
+            if base.startswith("pyimod"):
+                used.setdefault("pyinstaller", []).append((name, kind, path))
+            else:
+                other["generated"].append((name, path))
+        elif norm(path).startswith((norm(REPO / "windows"), norm(REPO / "relay"))):
+            other["app"].append((name, path))
+        elif path in ("-", "") and (kind == "OPTION" or name.split(".")[0] in ("google", "pyatv", "setuptools")):
+            other["generated"].append((name, path))
+        else:
+            unknown.append((name, kind, path))
+    if unknown:
+        sys.exit(f"bundled files with no known owner, add them to the script: {unknown}")
+    return used, dists, other, python
+
+
+def source_url(meta):
+    urls = dict(u.split(", ", 1) for u in meta.get_all("Project-URL", []))
+    for want in ("source", "source code", "sources", "repository", "code", "github", "homepage"):
+        for key, url in urls.items():
+            if key.lower() == want:
+                return url
+    return meta.get("Home-page") or "not recorded in the package metadata"
+
+
+def license_name(meta):
+    text = meta.get("License-Expression") or (meta.get("License") or "").split("\n")[0]
+    classifiers = [c.split("::")[-1].strip() for c in meta.get_all("Classifier", []) if c.startswith("License")]
+    return text.strip() or ", ".join(classifiers) or "see the license text below"
+
+
+def dist_license_files(dist):
+    """License, notice and author files that the package itself ships."""
+    found = []
+    for f in dist.files or []:
+        rel = str(f).replace("\\", "/")
+        leaf = rel.split("/")[-1]
+        if leaf.endswith((".py", ".pyc", ".json")):
+            continue
+        if (re.match(r"(licen[sc]e|copying|notice|authors)", leaf, re.I) or "/licenses/" in rel
+                or leaf.endswith("_LICENSE.txt")):
+            found.append(rel)
+    return sorted(found)
+
+
+def vendored_in_exe(folder, paths):
+    """The packages that setuptools carries in _vendor and that are really in the exe."""
+    flat = lambda s: s.replace(".", "_").replace("/", "_") + "_"
+    inside = [flat(p.split("/setuptools/_vendor/")[1]) for p in paths if "/setuptools/_vendor/" in p]
+    for info in sorted((folder / "setuptools/_vendor").glob("*.dist-info")):
+        if any(p.startswith(flat(info.name.split("-")[0])) for p in inside):
+            yield info, importlib.metadata.PathDistribution(info)
+
+
+APACHE = REPO / "LICENSE"
+LGPL_NOTICE = """\
+NOTICE ABOUT THE LGPL PARTS
+
+This program contains these libraries under the GNU Lesser General Public License,
+version 2.1 or later:
+
+- zeroconf {zeroconf} (python-zeroconf): finds devices on the local network.
+  Source: https://github.com/python-zeroconf/python-zeroconf
+- soxr {soxr} (python-soxr): the Python wrapper for the audio resampler.
+  Source: https://github.com/dofuuz/python-soxr
+- libsoxr (SoX Resampler Library): the resampler itself, built into soxr_ext.pyd.
+  Source address given by python-soxr: https://github.com/dofuuz/soxr
+  (original project: https://sourceforge.net/projects/soxr/)
+
+Their copyright notices and the LGPL text are further down. You may replace any of
+these libraries with a modified version that works with this program, and you may
+modify the program for your own use for that purpose, including reverse engineering
+needed to debug such changes. AudioBridge's own license does not limit this.
+
+The exe is one file made with PyInstaller. To rebuild it with a changed library you
+need the AudioBridge application source (the windows and relay folders) and its
+build script, windows/build.ps1. AudioBridge itself is under the Apache License 2.0
+(see the LICENSE file).
+
+This file does not include the source code of AudioBridge or of these libraries."""
+
+
+def windows(build):
+    entries = toc_entries(build)
+    used, dists, other, python = classify(entries, build)
+    version = lambda n: dists[n][0].version
+    report, index = Report(), []
+
+    report.section("PYTHON PACKAGES")
+    for name in sorted(used, key=str.lower):
+        dist, folder = dists[name]
+        meta = dist.metadata
+        lic, url = license_name(meta), source_url(meta)
+        notes = []
+        if name == "proxy_tools":
+            lic = "conflicting: package metadata says MIT, the source file says BSD"
+            notes = ["The metadata (License field and classifier) says MIT. The docstring in",
+                     "proxy_tools/__init__.py says \":license: BSD, see LICENSE for more details\" and",
+                     "\":copyright: (c) 2013 by Armin Ronacher (adapted by Jonathan Tushman 2014)\".",
+                     "The package ships no LICENSE file."]
+        if name == "pyinstaller":
+            notes = ["Only the bootloader (the exe's start program, which contains zlib), the loader",
+                     "modules and the run-time hooks are in the exe. COPYING.txt below gives their",
+                     "terms and exceptions."]
+        if name == "pyinstaller-hooks-contrib":
+            notes = ["Only a run-time hook (pyi_rth_cryptography_openssl) is in the exe."]
+        if name == "packaging":
+            notes = ["Comes from the temporary build environment, not from the app's own."]
+        if name == "pywebview":
+            lic = "BSD 3-Clause"
+        index.append((name, dist.version, lic))
+        report.section(f"{name} {dist.version}", f"License: {lic}", f"Source: {url}", *notes)
+        files = [f for f in dist_license_files(dist) if "/_vendor/" not in f]
+        for rel in files:
+            report.file(f"{name}: {rel}", folder / rel, f"installed package file {rel}")
+        if not files:
+            report.gap(f"{name} {dist.version} license text", "the installed package ships no license file")
+        if name == "certifi":
+            report.add("", "certifi's cacert.pem is under the Mozilla Public License 2.0. The full MPL 2.0",
+                       "text follows. Its source is the certifi repository named above.")
+            report.text("Mozilla Public License 2.0", mpl_text(), "JDK legal/java.base/public_suffix.md")
+
+    report.section("PACKAGES CARRIED INSIDE SETUPTOOLS")
+    paths = [p for _, _, p in used["setuptools"]]
+    for info, dist in vendored_in_exe(dists["setuptools"][1], paths):
+        meta = dist.metadata
+        name, lic = meta["Name"], license_name(meta)
+        index.append((f"{name} (inside setuptools)", dist.version, lic))
+        report.section(f"{name} {dist.version} (inside setuptools)", f"License: {lic}",
+                       f"Source: {source_url(meta)}")
+        files = sorted(f for f in info.rglob("*") if f.is_file() and
+                       re.match(r"(licen[sc]e|copying|notice|authors)", f.name, re.I))
+        for f in files:
+            rel = f.relative_to(dists["setuptools"][1]).as_posix()
+            report.file(f"{name}: {rel}", f, f"installed package file {rel}")
+        if not files:
+            report.gap(f"{name} {dist.version} license text", "setuptools ships no license file for it")
+
+    report.section("PYTHON AND THE C LIBRARIES THAT COME WITH IT")
+    bundled = sorted(n for n, _ in other["cpython"] if n.lower().endswith((".dll", ".pyd")))
+    py = "3.13.13"
+    index.append(("CPython", py, "PSF License 2.0 and others"))
+    report.section(f"CPython {py} (interpreter, standard library; build installed by uv)",
+                   "License: PSF License Version 2 and the older Python licenses",
+                   "Source: https://www.python.org/ (address not checked against a source download)",
+                   "Files in the exe: base_library.zip, standard library modules and",
+                   *[f"  {n}" for n in bundled])
+    report.file("CPython LICENSE.txt (includes the bzip2 license and Microsoft conditions)",
+                python / "LICENSE.txt")
+    for title, ver, lic, url, files in [
+        ("OpenSSL (libssl-3-x64.dll, libcrypto-3-x64.dll)", "3.5.6", "Apache License 2.0",
+         "https://github.com/openssl/openssl", [GIT / "openssl/LICENSE"]),
+        ("libffi (libffi-8.dll)", "version 8 interface, release not determined", "MIT",
+         "https://github.com/libffi/libffi", [GIT / "libffi/LICENSE"]),
+        ("bzip2 (inside _bz2.pyd)", "version not checked", "bzip2 license (in CPython LICENSE.txt above)",
+         "https://sourceware.org/bzip2/", [GIT / "bzip2/LICENSE"]),
+        ("liblzma from XZ Utils (inside _lzma.pyd)", "version not determined", "0BSD (older releases: public domain)",
+         "https://github.com/tukaani-project/xz", [GIT / "xz/COPYING", GIT / "xz/COPYING.0BSD"]),
+        ("zlib (inside python313.dll and the PyInstaller bootloader)", "1.3.1 (Python), 1.3.2 (bootloader)",
+         "zlib license", "https://zlib.net/", [GIT / "zlib/LICENSE"]),
+        ("Expat (inside pyexpat.pyd and _elementtree.pyd)", "2.7.5", "MIT",
+         "https://github.com/libexpat/libexpat", [GIT / "expat/COPYING"]),
+    ]:
+        index.append((title.split(" (")[0], ver, lic))
+        extra = []
+        if title.startswith("libffi"):
+            extra = ["The cffi package's _cffi_backend.pyd imports no libffi DLL and seems to have its",
+                     "own copy built in (judged from the file's contents; release not determined)."]
+        report.section(f"{title}", f"Version: {ver}", f"License: {lic}",
+                       f"Source: {url} (address not checked)", *extra,
+                       "The text below is the copy installed with Git for Windows, which may be for a",
+                       "different release of this library.")
+        for f in files:
+            report.file(f"{title.split(' (')[0]}: {f.name}", f)
+
+    index.append(("libmpdec", "4.0.0", "BSD 2-Clause (not verified)"))
+    report.section("libmpdec 4.0.0 (inside _decimal.pyd)", "License: BSD 2-Clause (not verified from a local file)",
+                   "Source: https://www.bytereef.org/mpdecimal/ (address not checked)")
+    report.gap("libmpdec license text and copyright line", "not found in the places checked")
+    report.section("Other code built into CPython (HACL*, Unicode data and similar)",
+                   "CPython lists the licenses of code it incorporates in its documentation file",
+                   "Doc/license.rst. That file is not part of this Python install.")
+    report.gap("CPython 'Licenses and Acknowledgements for Incorporated Software'",
+               "includes HACL*, Unicode data and others; not covered by the installed LICENSE.txt (list not verified)")
+
+    report.section("NATIVE LIBRARIES INSIDE THE PYTHON PACKAGES")
+    sp = dists["soxr"][1]
+    index.append(("PortAudio", "19.7.0-devel", "MIT style (not verified)"))
+    report.section("PortAudio V19.7.0-devel (built into _portaudiowpatch.pyd)",
+                   "License: MIT style (not verified from a local file)",
+                   "Source: http://portaudio.com ; the PyAudioWPatch package above is built from it",
+                   "(see https://github.com/s0d3s/PyAudioWPatch/ for the exact build, not checked).")
+    report.gap("PortAudio license text", "PyAudioWPatch does not ship it; not found in the places checked")
+    report.gap("PyAudio license text", "PyAudioWPatch is derived from PyAudio (not verified); its notice is not shipped")
+    index.append(("libsoxr", "0.1.3 (as named in soxr_ext.pyd)", "LGPL 2.1 or later"))
+    report.section("libsoxr and PFFFT (built into soxr_ext.pyd)", "License: LGPL 2.1 or later; PFFFT has its own",
+                   "Source: https://github.com/dofuuz/soxr",
+                   "The texts are in the soxr package section above: COPYING.LGPL,",
+                   "LICENSE-libsoxr.txt and LICENSE-PFFFT.txt.")
+    index.append(("nanobind", "version not determined", "BSD 3-Clause (not verified)"))
+    report.section("nanobind (built into soxr_ext.pyd)", "License: BSD 3-Clause (not verified from a local file)",
+                   "Source: https://github.com/wjakob/nanobind (address not checked)")
+    report.gap("nanobind license text (and its bundled robin_map)", "soxr does not ship it; not found in the places checked")
+    index.append(("miniaudio C library and stb_vorbis", "version not determined", "see miniaudio package"))
+    report.section("miniaudio C library and stb_vorbis (built into _miniaudio.pyd)",
+                   "Source: https://github.com/dr-soft/miniaudio/ and https://github.com/irmen/pyminiaudio",
+                   "Covered by the LICENSE file in the miniaudio package section above.",
+                   "Other single-file decoders that pyminiaudio may compile in were not checked.")
+    report.section("OpenBLAS, LAPACK and the GCC runtime (numpy.libs/libscipy_openblas64_*.dll)",
+                   "Source: https://github.com/OpenMathLib/OpenBLAS/",
+                   "Covered, with the GPL 3 and GCC Runtime Library Exception texts, by numpy's",
+                   "LICENSE.txt in the numpy package section above.")
+    index.append(("OpenBLAS, LAPACK, GCC runtime", "as shipped by numpy", "BSD; GPL 3 with GCC exception"))
+
+    sbom = json.loads(read(next(dists["cryptography"][1].glob("cryptography-*.dist-info/sboms/sbom.json"))))
+    ssl = sbom["components"][0]
+    index.append(("OpenSSL (in cryptography)", ssl["version"], "Apache License 2.0"))
+    report.section(f"OpenSSL {ssl['version']} (built into cryptography's _rust.pyd)", "License: Apache License 2.0",
+                   f"Source: {ssl['externalReferences'][0]['url']}")
+    report.file("OpenSSL: LICENSE", GIT / "openssl/LICENSE")
+
+    webview2(report, index)
+    rust(report, index, dists)
+
+    report.section("MICROSOFT C AND C++ RUNTIME FILES",
+                   "License: Microsoft Distributable Code (Microsoft's own terms)",
+                   "No source is published for these files. The conditions that the CPython build",
+                   "states for Microsoft code are in the CPython LICENSE.txt above.",
+                   "numpy.libs also holds a renamed copy of msvcp140.dll.",
+                   "Files and the folder the build took them from:")
+    for name, path in other["microsoft"]:
+        where = "the Java (JDK) install" if "/Eclipse Adoptium/" in path else "the Python install"
+        report.add(f"  {name} (from {where})")
+    report.gap("Microsoft redistributable license terms", "no text here covers the copies taken from the Java "
+               "install; the right to redistribute those copies is NOT VERIFIED")
+    index.append(("Microsoft C/C++ runtime DLLs", "", "Microsoft terms (not verified)"))
+
+    head = [
+        "THIRD-PARTY LICENSES: AudioBridge for Windows (AudioBridge.exe)",
+        "",
+        "AudioBridge itself is under the Apache License 2.0 (see LICENSE). The parts below",
+        "were written by others and keep their own licenses.",
+        "",
+        "The list comes from the module tables of a PyInstaller build, so it covers what",
+        "that build put inside the exe. Written by tools/third_party_licenses.py.",
+        "\"not verified\" and \"not checked\" mean what they say. See the MISSING list.",
+        "", LGPL_NOTICE.format(zeroconf=version("zeroconf"), soxr=version("soxr")),
+        "", RULE, "COMPONENTS", RULE,
+        *[f"- {' '.join(filter(None, (n, v)))}: {l}" for n, v, l in index],
+    ]
+    report.write(REPO / "windows/THIRD_PARTY_LICENSES.txt", head)
+    print({k: len(v) for k, v in other.items()}, "packages:", len(used))
+
+
+def mpl_text():
+    block = read(JDK / "legal/java.base/public_suffix.md").split("### MPL v2.0")[1]
+    return block.split("```")[1].strip("\n")
+
+
+def webview2(report, index):
+    index.append(("Microsoft WebView2 SDK files", "1.0.3856.49", "Microsoft WebView2 SDK license (not verified)"))
+    report.section("Microsoft Edge WebView2 SDK 1.0.3856.49 (shipped inside pywebview)",
+                   "Files: Microsoft.Web.WebView2.Core.dll, Microsoft.Web.WebView2.WinForms.dll and",
+                   "WebView2Loader.dll (win-x64, win-x86, win-arm64). Copyright Microsoft Corporation",
+                   "(from the files' version details).",
+                   "Source: NuGet package Microsoft.Web.WebView2 (address and package not checked).",
+                   "The WebView2 Runtime itself is part of Windows or installed separately and is",
+                   "not in the exe.")
+    report.gap("WebView2 SDK license and NOTICE", "pywebview does not ship them; not found in the places checked")
+    index.append(("WebBrowserInterop DLLs and pywebview-android.jar", "from pywebview", "not verified"))
+    report.section("WebBrowserInterop.x64.dll, WebBrowserInterop.x86.dll, pywebview-android.jar",
+                   "These come inside the pywebview package. The DLLs carry no name or copyright",
+                   "details. The jar holds com.pywebview classes.",
+                   "Source: https://github.com/r0x0r/pywebview (that they are built from it is not verified).")
+    report.gap("separate license statement for WebBrowserInterop DLLs and pywebview-android.jar",
+               "none shipped; assumed to fall under pywebview's license, not verified")
+
+
+def rust(report, index, dists):
+    crates = {}
+    for package in ("cryptography", "pydantic_core"):
+        for f in dists[package][1].glob(f"{package}-*.dist-info/sboms/*.cyclonedx.json"):
+            for c in json.loads(read(f))["components"]:
+                lic = " ".join(x.get("expression") or x.get("license", {}).get("id", "") for x in c.get("licenses", []))
+                crates.setdefault((c["name"], c["version"]), (lic, set()))[1].add(package)
+    index.append(("Rust crates", f"{len(crates)} listed", "mostly MIT or Apache 2.0, listed below"))
+    report.section("RUST CRATES (built into cryptography's _rust.pyd and pydantic_core's .pyd)",
+                   "From the software bills of materials (SBOM) inside the two packages. They may",
+                   "list tools used only while building. Source of crate NAME version V:",
+                   "https://crates.io/crates/NAME/V (address pattern not checked).",
+                   "Where a crate offers Apache 2.0 as one choice, Apache 2.0 is chosen here.", "")
+    need = []
+    for (name, ver), (lic, packages) in sorted(crates.items()):
+        report.add(f"- {name} {ver} [{', '.join(sorted(packages))}]: {lic}")
+        apache = "Apache-2.0" in lic and " AND " not in lic
+        if not apache or "LLVM" in lic:
+            need.append((name, ver, lic))
+        elif "AND Unicode" in lic:
+            need.append((name, ver, lic))
+    report.file("Apache License 2.0 (for the crates above)", APACHE)
+    report.add("", "Crates that need their own text. Where a text is taken from another crate or",
+               "version, its copyright line may differ from this crate's own (not verified).")
+    for name, ver, lic in need:
+        if name.startswith("cryptography-"):
+            continue
+        if "Unicode-DFS-2016" in lic:
+            block = read(JDK / "legal/java.base/unicode.md").split("```")[1].strip("\n")
+            report.text(f"{name} {ver}: Unicode-DFS-2016 (the JDK's copy; its copyright years may differ)",
+                        block, "JDK legal/java.base/unicode.md")
+            continue
+        folder = crate_dir(name, ver)
+        if "Unicode" in lic and (folder is None or not (folder / "LICENSE-UNICODE").is_file()):
+            folder, name_used = crate_dir("unicode-ident", "1.0.24"), "unicode-ident"
+        else:
+            name_used = name
+        if "LLVM" in lic and lic.strip() == "Apache-2.0 WITH LLVM-exception":
+            folder, name_used = crate_dir("wasi", "0.11.1+wasi-snapshot-preview1"), "wasi"
+        pattern = ("LICENSE-UNICODE" if "Unicode" in lic else
+                   "*LLVM*" if "LLVM" in lic else "LICENSE*")
+        files = sorted(folder.glob(pattern)) if folder else []
+        if "LLVM" in lic and " OR " in lic:
+            continue  # Apache 2.0 or MIT can be chosen, covered above
+        if not files:
+            report.gap(f"Rust crate {name} {ver} ({lic}) license text", "no copy in the local crate cache")
+            continue
+        for f in files:
+            note = "" if folder.name == f"{name}-{ver}" else f" (taken from the crate {folder.name}, not this exact one)"
+            report.file(f"{name} {ver}: {f.name}{note}", f)
+    report.section("Rust standard library (linked into both files above)", "License: MIT or Apache 2.0 (not verified "
+                   "from a local file); Apache 2.0 chosen, text above.",
+                   "Source: https://github.com/rust-lang/rust (address not checked)")
+    report.gap("Rust standard library copyright notices", "the toolchain versions used for these wheels were not "
+               "determined, so no notices were copied")
+
+
+# ---------------------------------------------------------------- Android
+
+def android():
+    env = dict(os.environ, JAVA_HOME=str(JDK))
+    env.setdefault("ANDROID_HOME", "C:/Android/sdk")
+    tree = subprocess.run([str(GRADLE), "--offline", "-q", ":app:dependencies",
+                           "--configuration", "releaseRuntimeClasspath"],
+                          cwd=REPO / "android", env=env, check=True, capture_output=True, text=True).stdout
+    if "FAILED" in tree:
+        sys.exit("Gradle could not resolve every dependency")
+    found = set()
+    for line in tree.splitlines():
+        m = re.search(r"--- ([\w.\-]+):([\w.\-]+)(?::(\{[^}]*\}|[\w.\-]+))?(?: -> ([\w.\-]+))?( \([c*n]\))?\s*$", line)
+        if "--- " in line and not m:
+            sys.exit(f"cannot read this dependency line: {line}")
+        if m and m.group(5) != " (c)":
+            found.add((m.group(1), m.group(2), m.group(4) or m.group(3)))
+
+    cache = HOME / ".gradle/caches/modules-2/files-2.1"
+    report, code, empty, notices = Report(), [], [], []
+    for group, name, ver in sorted(found):
+        files = list(cache.glob(f"{group}/{name}/{ver}/*/*"))
+        pom = next((read(f) for f in files if f.suffix == ".pom"), "")
+        licenses = re.findall(r"<license>.*?<name>(.*?)</name>", pom, re.S)
+        parent = re.search(r"<parent>.*?<groupId>(.*?)</groupId>.*?<artifactId>(.*?)</artifactId>"
+                           r".*?<version>(.*?)</version>", pom, re.S)
+        scm_pattern = r"<scm>.*?<url>(.*?)</url>"
+        scm = re.search(scm_pattern, pom, re.S)
+        source = scm.group(1).strip() if scm else "not given in this module's POM"
+        via = ""
+        parent_files = cache.glob("/".join(parent.groups()) + "/*/*.pom") if parent else []
+        for text in map(read, parent_files):
+            if not licenses:
+                licenses = re.findall(r"<license>.*?<name>(.*?)</name>", text, re.S)
+                via = " (stated in the parent POM)"
+            parent_scm = re.search(scm_pattern, text, re.S)
+            if not scm and parent_scm:
+                source = parent_scm.group(1).strip() + " (from the parent POM)"
+        if not licenses or not all("Apache" in x for x in licenses):
+            sys.exit(f"{group}:{name}:{ver} has license {licenses}; add it to the script")
+        entry = f"- {group}:{name} {ver}\n    License: {licenses[0]}{via}\n    Source: {source}"
+        archives = [f for f in files if f.suffix in (".jar", ".aar") and not f.name.endswith("-sources.jar")]
+        (code if archives else empty).append(entry)
+        for archive in archives:
+            notices += archive_notices(archive, f"{group}:{name} {ver}")
+
+    report.section(f"LIBRARIES WITH A JAR OR AAR ({len(code)})", *code)
+    report.section(f"LISTED BY GRADLE WITH NO JAR OR AAR IN THE CACHE ({len(empty)})",
+                   "Version lists and umbrella modules; they add no code of their own.", *empty)
+    report.section("APACHE LICENSE 2.0 (applies to every library above)")
+    report.file("Apache License 2.0", APACHE)
+    report.section("NOTICE AND LICENSE FILES FOUND INSIDE THE LIBRARY ARCHIVES")
+    for label, body, origin in notices:
+        report.text(label, body, origin)
+    report.section("PUBLIC SUFFIX LIST (data inside OkHttp), Mozilla Public License 2.0",
+                   "OkHttp carries okhttp3/internal/publicsuffix/publicsuffixes.gz, made from the",
+                   "Public Suffix List. See OkHttp's notice above.",
+                   "Source of the list: https://publicsuffix.org/list/public_suffix_list.dat",
+                   "Source of OkHttp and its build of the list: https://github.com/square/okhttp")
+    report.text("Mozilla Public License 2.0", mpl_text(), "JDK legal/java.base/public_suffix.md")
+
+    head = [
+        "THIRD-PARTY LICENSES: AudioBridge for Android",
+        "",
+        "AudioBridge itself is under the Apache License 2.0. The libraries below were",
+        "written by others and keep their own licenses.",
+        "",
+        "The list is Gradle's releaseRuntimeClasspath for the app; versions are the ones",
+        "Gradle picked. License names come from each library's POM file. No release APK",
+        "was built or opened to check the list. Libraries that ship no NOTICE or license",
+        "file in their archive have none copied here; whether their source trees hold",
+        "further notices (for example Kotlin's third-party code) was not checked.",
+        "Written by tools/third_party_licenses.py.",
+    ]
+    report.write(REPO / "android/THIRD_PARTY_LICENSES.txt", head)
+    print("with archives:", len(code), "without:", len(empty), "notice files:", len(notices))
+
+
+def archive_notices(archive, module):
+    import io
+    import zipfile
+    out = []
+
+    def walk(zf, prefix):
+        for n in sorted(zf.namelist()):
+            leaf = n.split("/")[-1]
+            if re.fullmatch(r"(licen[sc]e|notice|copying)(\.txt|\.md)?", leaf, re.I):
+                body = zf.read(n).decode("utf-8", errors="replace").replace("\r\n", "\n").strip("\n")
+                out.append((f"{module}: {prefix}{n}", body, f"inside {archive.name}"))
+            elif n.endswith(".jar"):
+                walk(zipfile.ZipFile(io.BytesIO(zf.read(n))), f"{prefix}{n}!")
+
+    walk(zipfile.ZipFile(archive), "")
+    return out
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["android"]:
+        android()
+    elif len(sys.argv) == 3 and sys.argv[1] == "windows":
+        windows(Path(sys.argv[2]).resolve())
+    else:
+        sys.exit(__doc__)
