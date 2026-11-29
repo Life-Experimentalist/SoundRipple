@@ -55,12 +55,17 @@ def speaker_notice(message):
         if data["type"] != "speakers":
             return None
         taken, unreachable = data["taken"], data["unreachable"]
+        outside = data.get("outside", [])  # older relays never send it
     except (ValueError, KeyError, TypeError, RecursionError):
         return None
-    for names in (taken, unreachable):
+    for names in (taken, unreachable, outside):
         if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
             return None
+    taken = [n for n in taken if n not in outside]  # outside names are listed in both
     parts = []
+    if outside:
+        parts.append(f"{_name_list(outside)} stopped taking this audio, probably for another device. "
+                     "To take it back, pause for 5 seconds and play again")
     if taken:
         parts.append(f"Another device is playing on {_name_list(taken)}")
     if unreachable:

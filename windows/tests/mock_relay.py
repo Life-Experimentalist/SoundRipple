@@ -59,9 +59,12 @@ class MockRelay:
         for ws in list(self._sockets):
             asyncio.run_coroutine_threadsafe(ws.send(message), self._loop).result(5)
 
-    def send_speakers(self, taken=(), unreachable=()):
-        """The relay's speaker notice."""
-        self.send_all(json.dumps({"type": "speakers", "taken": list(taken), "unreachable": list(unreachable)}))
+    def send_speakers(self, taken=(), unreachable=(), outside=()):
+        """The relay's speaker notice. Like the relay, "outside" is only sent when it has names."""
+        notice = {"type": "speakers", "taken": list(taken), "unreachable": list(unreachable)}
+        if outside:
+            notice["outside"] = list(outside)
+        self.send_all(json.dumps(notice))
 
     def _cf_ok(self, headers):
         if self.require_cf is None:

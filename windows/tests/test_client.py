@@ -244,6 +244,16 @@ def test_speaker_notice_texts():
     assert client.speaker_notice(frame % ("[]", "[]")) == ""
 
 
+def test_speaker_notice_when_something_else_took_the_speaker():
+    frame = '{"type": "speakers", "taken": %s, "unreachable": [], "outside": %s}'
+    back = "To take it back, pause for 5 seconds and play again"
+    assert client.speaker_notice(frame % ('["Home Cinema"]', '["Home Cinema"]')) == (
+        f"Home Cinema stopped taking this audio, probably for another device. {back}")
+    assert client.speaker_notice(frame % ('["A", "B"]', '["A"]')) == (
+        f"A stopped taking this audio, probably for another device. {back}. Another device is playing on B")
+    assert client.speaker_notice(frame % ('["A"]', '"A"')) is None
+
+
 @pytest.mark.parametrize("junk", [
     "not json", "", "[]", "null", "5", '"speakers"', pytest.param("[" * 100000, id="deeply-nested"),
     '{"type": "other", "taken": [], "unreachable": []}',
