@@ -80,6 +80,16 @@ def test_start_with_a_bad_address_reports_it_and_does_not_run(tmp_path):
     assert a.start({"addresses": ""}) == "Enter at least one relay address"
 
 
+def test_a_finished_tour_is_remembered_through_later_saves(tmp_path):
+    a = api_module.Api(str(tmp_path / "settings.json"))
+    assert a.get_state()["settings"]["tour_seen"] is False
+    a.save_settings({"tour_seen": "yes"})
+    assert a.get_state()["settings"]["tour_seen"] is False
+    a.save_settings({"tour_seen": True})
+    a.save_settings({"theme": "dark"})  # the page's usual saves leave the key out
+    assert client.load_settings(str(tmp_path / "settings.json"))["tour_seen"] is True
+
+
 def test_save_settings_ignores_wrong_types_and_unknown_keys(tmp_path):
     a = make_api(tmp_path)
     a.save_settings({"addresses": "ws://a", "targets": "not a list", "theme": "purple", "extra": 1, "device": " D "})

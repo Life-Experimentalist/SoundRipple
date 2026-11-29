@@ -60,6 +60,10 @@ header {
 h1 { margin: 0; display: flex; align-items: center; gap: 10px; font-size: 22px; line-height: 28px; font-weight: 650; color: var(--strong); letter-spacing: -0.01em; }
 .sub { margin: 2px 0 0; color: var(--subtle); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
+.header-tools { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.tour-link { background: none; border: 0; border-radius: 6px; padding: 2px 4px; font-size: 12.5px; font-weight: 500; color: var(--link); }
+.tour-link:hover { text-decoration: underline; }
+
 main {
   flex: 1;
   overflow-y: auto;
@@ -237,7 +241,7 @@ dialog .help { padding: 0 16px; margin: 0 0 8px; }
 }
 .speaker-row:has(input:checked) .stage img { transform: translateY(-3px) scale(1.07); filter: drop-shadow(0 4px 5px oklch(0% 0 0 / 0.28)); }
 .speaker-row.missing .stage img { filter: grayscale(1); opacity: 0.45; }
-.info { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
+.speaker .info { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
 .speaker .name { font-weight: 700; font-size: 14.5px; color: var(--strong); overflow-wrap: anywhere; }
 .speaker .kind { font-size: 12.5px; }
 .speaker .address { font-size: 12px; color: var(--subtle); overflow-wrap: anywhere; }
@@ -264,3 +268,31 @@ input[type="checkbox"]:checked {
 input[type="checkbox"]:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--base), 0 0 0 4px var(--brand); }
 .dialog-actions { display: flex; gap: 8px; justify-content: flex-end; padding: 12px 16px 16px; border-top: 1px solid var(--hairline); margin-top: 8px; }
 .dialog-actions .spacer { flex: 1; }
+
+/* Guided tour: Driver.js popover in the app's own colours */
+.driver-popover.tour {
+  min-width: 280px; max-width: 330px; padding: 16px; border-radius: 14px;
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  background: var(--base); color: var(--text);
+  box-shadow: 0 0 0 1px var(--line), 0 2px 6px oklch(0% 0 0 / 0.2), 0 22px 44px -14px oklch(0% 0 0 / 0.6);
+}
+.tour .driver-popover-title { padding-right: 24px; font-size: 15px; color: var(--strong); }
+.tour .driver-popover-description { font-size: 13.5px; }
+.tour .driver-popover-close-btn { top: 6px; right: 6px; border-radius: 6px; color: var(--subtle); }
+.tour .driver-popover-close-btn:hover { color: var(--strong); }
+.tour .driver-popover-progress-text { font-size: 12px; color: var(--subtle); }
+.tour .driver-popover-footer-btn {
+  padding: 6px 13px; border: 0; border-radius: 7px; font-size: 12.5px; font-weight: 600; text-shadow: none;
+  background: var(--control); color: var(--text); box-shadow: 0 0 0 1px var(--line);
+}
+.tour .driver-popover-footer-btn:hover { background: var(--tint); }
+.tour .driver-popover-next-btn { background: var(--brand); color: #fff; }
+.tour .driver-popover-next-btn:hover { background: var(--brand-hover); }
+.tour button:focus-visible { box-shadow: 0 0 0 2px var(--base), 0 0 0 4px var(--brand); }
+.tour .driver-popover-arrow-side-left { border-left-color: var(--base); }
+.tour .driver-popover-arrow-side-right { border-right-color: var(--base); }
+.tour .driver-popover-arrow-side-top { border-top-color: var(--base); }
+.tour .driver-popover-arrow-side-bottom { border-bottom-color: var(--base); }
+/* a ring round the part being explained: dimming alone hardly shows in the dark theme */
+.driver-active .driver-active-element:not(#driver-dummy-element) { outline: 2px solid var(--brand); outline-offset: 5px; border-radius: var(--radius-card); }
+.driver-active footer.driver-active-element { outline-offset: -3px; }

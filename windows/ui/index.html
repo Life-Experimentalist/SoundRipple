@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AudioBridge</title>
+<link rel="stylesheet" href="vendor/driverjs/driver.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -12,15 +13,18 @@
     <h1><img src="logo.svg" alt="" width="28" height="28">AudioBridge</h1>
     <p class="sub">PC sound to AirPlay speakers <span class="badge plain" id="version"></span></p>
   </div>
-  <div class="segment" id="theme" role="group" aria-label="Colour theme" title="Colour theme">
-    <button type="button" data-theme="system" aria-pressed="true">System</button>
-    <button type="button" data-theme="light" aria-pressed="false">Light</button>
-    <button type="button" data-theme="dark" aria-pressed="false">Dark</button>
+  <div class="header-tools" id="header-tools">
+    <div class="segment" id="theme" role="group" aria-label="Colour theme" title="Colour theme">
+      <button type="button" data-theme="system" aria-pressed="true">System</button>
+      <button type="button" data-theme="light" aria-pressed="false">Light</button>
+      <button type="button" data-theme="dark" aria-pressed="false">Dark</button>
+    </div>
+    <button type="button" class="tour-link" id="tour-button">Take the tour</button>
   </div>
 </header>
 
 <main id="form">
-  <section class="card">
+  <section class="card" id="send-card">
     <div class="row card-head">
       <h2>Send through</h2>
       <div class="segment" id="mode" role="group" aria-label="Send through">
@@ -52,7 +56,7 @@
     </div>
   </section>
 
-  <section class="card">
+  <section class="card" id="source-card">
     <h2>Audio source</h2>
     <label class="sr" for="device">Audio source</label>
     <select id="device"></select>
@@ -60,7 +64,7 @@
     <p class="help error" id="device-error" hidden></p>
   </section>
 
-  <section class="card">
+  <section class="card" id="speakers-card">
     <h2>Speakers</h2>
     <div class="row">
       <div class="speakers-value" id="speakers-value"></div>
@@ -70,7 +74,7 @@
     <p class="help" id="speakers-note" hidden></p>
   </section>
 
-  <section class="card live">
+  <section class="card live" id="delay-card">
     <div class="row">
       <h2><label for="delay">Delay</label></h2>
       <output class="badge" id="delay-value" for="delay">200 ms</output>
@@ -110,6 +114,8 @@
   </form>
 </dialog>
 
+<script src="vendor/driverjs/driver.js.iife.js"></script>
+<script src="tour.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

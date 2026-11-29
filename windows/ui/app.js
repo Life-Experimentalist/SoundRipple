@@ -397,6 +397,8 @@ async function init() {
   loadDevices();
   window.addEventListener("focus", () => { if (!running) loadDevices(); });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", tellTitleBar);
+  $("tour-button").addEventListener("click", startTour);
+  if (!s.tour_seen) startTour();
 }
 
 function toggleAdvanced(open) {

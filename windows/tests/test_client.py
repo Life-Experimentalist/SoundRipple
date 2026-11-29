@@ -414,7 +414,7 @@ def test_settings_round_trip_and_bad_files(tmp_path):
     path = str(tmp_path / "AudioBridge" / "settings.json")
     assert client.load_settings(path) == client.DEFAULT_SETTINGS
     saved = {"mode": "direct", "addresses": "ws://a\nws://b","cf_id": "i", "cf_secret": "s", "targets": ["K"], "device": "D",
-             "theme": "light", "delay": 350}
+             "theme": "light", "delay": 350, "tour_seen": True}
     client.save_settings(saved, path)
     assert client.load_settings(path) == saved
     with open(path, "w") as f:
