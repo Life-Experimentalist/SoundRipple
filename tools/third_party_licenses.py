@@ -345,6 +345,7 @@ def windows(build):
                    f"Source: {ssl['externalReferences'][0]['url']}")
     report.file("OpenSSL: LICENSE", GIT / "openssl/LICENSE")
 
+    driverjs(report, index)
     webview2(report, index)
     rust(report, index, dists)
 
@@ -381,6 +382,17 @@ def windows(build):
 def mpl_text():
     block = read(JDK / "legal/java.base/public_suffix.md").split("### MPL v2.0")[1]
     return block.split("```")[1].strip("\n")
+
+
+def driverjs(report, index):
+    """The one JavaScript library, copied into the repo, so PyInstaller's tables do not name it."""
+    index.append(("Driver.js", "1.14.0", "MIT"))
+    report.section("Driver.js 1.14.0 (the guided tour in the app window)",
+                   "License: MIT. Copyright (c) Kamran Ahmed.",
+                   "Source: https://github.com/nilbuild/driver.js",
+                   "Files: ui/vendor/driverjs/driver.js.iife.js and driver.css, from the npm package",
+                   "driver.js 1.14.0, unchanged.")
+    report.file("Driver.js: license", REPO / "windows/ui/vendor/driverjs/license")
 
 
 def webview2(report, index):
