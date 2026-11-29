@@ -399,6 +399,35 @@ async def test_asks_missed_speakers_directly():
         r.pyatv.scan = real
 
 
+async def test_fewer_scans_while_streaming():
+    """The background scan runs often while idle and rarely while a speaker session is open."""
+    relay = r.Relay([], "tok")
+    relay.RESCANS, relay.REFRESH_S = 0, 0.01
+    scans = []
+
+    async def fake_scan(force=False):
+        scans.append(force)
+
+    relay.scan = fake_scan
+    task = asyncio.create_task(relay.refresher())
+    try:
+        await asyncio.sleep(0.1)
+        assert scans, "idle: scans run"
+
+        relay.slots = {"a": object()}
+        relay.scanned_at = time.monotonic()
+        scans.clear()
+        await asyncio.sleep(0.1)
+        assert not scans, ("streaming: no scan soon after the last one", scans)
+
+        relay.scanned_at = time.monotonic() - relay.STREAMING_REFRESH_S
+        await asyncio.sleep(0.1)
+        assert scans, "streaming: scans still run, only rarely"
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
 def test_quiet_unreachable():
     """Only pyatv's leftover 'host unreachable' error is hidden."""
     passed = []
@@ -838,6 +867,7 @@ async def main():
     await test_unreachable_mark_ends_with_its_users()
     await test_scan_miss()
     await test_asks_missed_speakers_directly()
+    await test_fewer_scans_while_streaming()
     test_quiet_unreachable()
     await test_reachable_only_after_speaker_accepts()
     await test_udp_ports()

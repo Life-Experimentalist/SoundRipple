@@ -245,6 +245,9 @@ class Relay:
     KEEP_S = 600           # a speaker no scan finds stays known this long
     ASK_S = 2              # wait for a missed speaker to answer when asked at its own address
     REFRESH_S = 90         # background rescan interval, keeps the known speakers current
+    # Scans may disturb the audio, so space them out while a speaker session is open.
+    # Stays well under KEEP_S, so one missed scan after a long cast drops nobody.
+    STREAMING_REFRESH_S = 300
     RESCANS = 4            # scans tried before a requested speaker counts as not found
 
     def __init__(self, default_targets, token, volume=None, credentials=None, udp_ports=None):
@@ -515,6 +518,8 @@ class Relay:
         while True:
             await asyncio.sleep(0 if warm_up > 0 else self.REFRESH_S)
             warm_up -= 1
+            if self.slots and time.monotonic() - self.scanned_at < self.STREAMING_REFRESH_S:
+                continue
             try:
                 await self.scan(force=True)
             except Exception:
