@@ -89,6 +89,7 @@ input[type="range"] { width: 100%; margin: 10px 0 0; accent-color: var(--brand);
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 label.field { display: block; font-weight: 500; margin: 12px 0 6px; }
 label.field:first-child { margin-top: 0; }
+#relay-fields { margin-top: 12px; }  /* its first label would otherwise sit against the mode help */
 
 input[type="text"], input[type="password"], textarea, select {
   width: 100%;
