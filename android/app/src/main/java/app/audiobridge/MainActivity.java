@@ -542,17 +542,31 @@ public class MainActivity extends AppCompatActivity {
         }
         // A saved speaker the relay did not list stays, ticked, or Save would drop it.
         Set<String> listed = new HashSet<>();
+        JSONObject models = savedModels();
+        boolean learned = false;
         for (PickerDialog.Row row : found) {
             listed.add(row.key);
+            // A speaker chosen before models were saved gets its picture without another Save.
+            if (row.checked && !row.model.isEmpty() && !row.model.equals(models.optString(row.key))) {
+                try {
+                    models.put(row.key, row.model);
+                    learned = true;
+                } catch (JSONException ignored) {
+                    // Only the picture on the main screen is lost.
+                }
+            }
         }
-        JSONObject models = savedModels();
+        if (learned) {
+            prefs.edit().putString(PREF_MODELS, models.toString()).apply();
+            showChosenSpeakers();
+        }
         for (String name : saved) {
             if (listed.add(name)) {
                 PickerDialog.Row row = new PickerDialog.Row(name, name);
                 row.checked = true;
-                row.icon = getDrawable(R.drawable.ic_device_speaker);
-                row.faded = true;
                 row.model = models.optString(name);
+                row.icon = getDrawable(DeviceKind.of(row.model).icon);
+                row.faded = true;
                 row.status("Not found right now", PickerDialog.Tone.NEUTRAL);
                 found.add(row);
             }
