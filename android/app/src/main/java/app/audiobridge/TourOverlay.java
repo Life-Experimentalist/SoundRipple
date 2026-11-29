@@ -1,6 +1,7 @@
 package app.audiobridge;
 
 import android.annotation.SuppressLint;
+import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -48,17 +49,22 @@ final class TourOverlay extends FrameLayout {
         }
     }
 
-    private static Step[] allSteps() {
+    /** direct is "This phone (no relay)". Steps about a hidden part are left out later. */
+    private static Step[] allSteps(boolean direct) {
         // The choice in Android's own prompt only exists from Android 14.
         String otherApp = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
                 ? " If you pick a different app there, that one is cast instead." : "";
         return new Step[]{
                 new Step(0, "Welcome to AudioBridge",
-                        "It sends this phone's sound to the AudioBridge relay, a program on a computer, "
-                                + "which plays it on your AirPlay speakers. This short tour shows what each "
-                                + "part does."),
+                        "It sends this phone's sound to your AirPlay speakers, from the phone itself or "
+                                + "through the AudioBridge relay, a program on a computer. This short tour "
+                                + "shows what each part does."),
                 new Step(R.id.themeGroup, "Look",
                         "Light, dark, or System to follow the phone's own setting."),
+                new Step(R.id.connectionCard, "Connection",
+                        "This phone (no relay): the phone finds the speakers on your Wi-Fi and plays to "
+                                + "them itself. This way is new. Relay: a computer running the AudioBridge "
+                                + "relay does that part."),
                 new Step(R.id.relayCard, "Relay",
                         "Paste your relay's address, with its token. It starts with ws:// or wss://. You "
                                 + "can give several, one per line, and they are tried in order. The Advanced "
@@ -66,8 +72,12 @@ final class TourOverlay extends FrameLayout {
                 new Step(R.id.appCard, "What to cast",
                         "All apps, or just one. Calls are never sent, and some apps do not allow their "
                                 + "sound to be captured."),
-                new Step(R.id.speakerCard, "Where it plays",
-                        "Choose speakers asks the relay which AirPlay speakers it can find and shows each "
+                new Step(R.id.speakerCard, "Where it plays", direct
+                        ? "Choose speakers looks for the AirPlay speakers on your Wi-Fi and shows each one "
+                                + "with a picture of the device. Tick one or several, then Save. Several "
+                                + "speakers may drift slightly apart. A speaker that needs pairing cannot be "
+                                + "used this way yet."
+                        : "Choose speakers asks the relay which AirPlay speakers it can find and shows each "
                                 + "one with a picture of the device. Tick one or several, then Save. Relay "
                                 + "default goes back to the speakers the relay was started with. Several "
                                 + "speakers may drift slightly apart. If a speaker needs pairing, that is "
@@ -129,7 +139,9 @@ final class TourOverlay extends FrameLayout {
         super(activity);
         this.scroll = scroll;
         this.onClose = onClose;
-        for (Step step : allSteps()) {
+        boolean direct = CaptureService.isDirect(
+                activity.getSharedPreferences(CaptureService.PREFS, Context.MODE_PRIVATE));
+        for (Step step : allSteps(direct)) {
             View target = step.target == 0 ? null : scroll.findViewById(step.target);
             if (step.target == 0 || (target != null && target.isShown())) {
                 steps.add(step);

@@ -54,6 +54,8 @@ final class PickerDialog {
         private final List<String> statuses = new ArrayList<>();
         private final List<Tone> tones = new ArrayList<>();
         boolean checked;
+        /** Listed, but a tap does not tick it. */
+        boolean locked;
         Drawable icon;
         /** Draws the picture grey and pale, for something that is not there right now. */
         boolean faded;
@@ -126,6 +128,9 @@ final class PickerDialog {
         list.setAdapter(adapter);
         list.setOnItemClickListener((parent, view, position, id) -> {
             Row row = rows.get(position);
+            if (row.locked) {
+                return;
+            }
             if (many) {
                 row.checked = !row.checked;
                 adapter.notifyDataSetChanged();
@@ -215,6 +220,7 @@ final class PickerDialog {
                     super.onInitializeAccessibilityNodeInfo(host, info);
                     info.setCheckable(true);
                     info.setChecked(row.checked);
+                    info.setEnabled(!row.locked);
                     info.setClassName((many ? android.widget.CheckBox.class
                             : android.widget.RadioButton.class).getName());
                 }

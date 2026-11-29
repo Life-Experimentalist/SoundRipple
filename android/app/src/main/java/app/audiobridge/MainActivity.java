@@ -40,6 +40,7 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.net.Proxy;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -161,12 +162,24 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.speakerButton).setOnClickListener(v -> pickSpeakers());
         showChosenSpeakers();
 
+        MaterialButtonToggleGroup modeGroup = findViewById(R.id.modeGroup);
+        modeGroup.check(CaptureService.isDirect(prefs) ? R.id.modeDirect : R.id.modeRelay);
+        modeGroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
+            if (isChecked) {
+                prefs.edit().putBoolean(CaptureService.PREF_DIRECT, checkedId == R.id.modeDirect).apply();
+                problem = "";
+                showConnection();
+                showChosenSpeakers();
+            }
+        });
+
         muteSwitch = findViewById(R.id.muteSwitch);
         muteSwitch.setChecked(prefs.getBoolean("mute", false));
 
         mobileSwitch = findViewById(R.id.mobileSwitch);
         mobileSwitch.setChecked(prefs.getBoolean(CaptureService.PREF_MOBILE, false));
         mobileSwitch.setOnCheckedChangeListener((view, on) -> saveMobile(on));
+        showConnection();
         networkButton = findViewById(R.id.networkButton);
         networkButton.setOnClickListener(v -> allowNetwork());
 
@@ -268,6 +281,21 @@ public class MainActivity extends AppCompatActivity {
         super.onDestroy();
     }
 
+    /** Shows what belongs to the chosen connection. A running cast keeps the one it started with. */
+    private void showConnection() {
+        boolean direct = CaptureService.isDirect(prefs);
+        int forRelay = direct ? View.GONE : View.VISIBLE;
+        findViewById(R.id.relayCard).setVisibility(forRelay);
+        // This phone (no relay) only runs on Wi-Fi or Ethernet, so this switch decides nothing there.
+        findViewById(R.id.mobileCard).setVisibility(forRelay);
+        ((TextView) findViewById(R.id.connectionHelp)).setText(direct
+                ? "This phone finds the AirPlay speakers on your Wi-Fi and plays to them itself, so "
+                        + "nothing else is needed. New and experimental. Speakers that need pairing, such "
+                        + "as an Apple TV that asks for a code, cannot be used in this mode yet."
+                : "A relay on a computer on the speakers' network does the AirPlay part. Enter its "
+                        + "address below.");
+    }
+
     private void saveMobile(boolean allowed) {
         prefs.edit().putBoolean(CaptureService.PREF_MOBILE, allowed).apply();
         if (CaptureService.running) {
@@ -278,8 +306,10 @@ public class MainActivity extends AppCompatActivity {
     /** The one-tap way out while the network holds the cast back. */
     private void updateNetworkButton() {
         NetPolicy.Verdict why = CaptureService.running ? CaptureService.blocked : NetPolicy.Verdict.ALLOWED;
-        networkButton.setVisibility(why == NetPolicy.Verdict.ALLOWED ? View.GONE : View.VISIBLE);
-        if (why != NetPolicy.Verdict.ALLOWED) {
+        // Only these two can be lifted with a tap.
+        boolean liftable = why == NetPolicy.Verdict.DATA_SAVER || why == NetPolicy.Verdict.MOBILE_NOT_ALLOWED;
+        networkButton.setVisibility(liftable ? View.VISIBLE : View.GONE);
+        if (liftable) {
             networkButton.setText(why == NetPolicy.Verdict.DATA_SAVER
                     ? "Open Data Saver settings for AudioBridge" : "Allow casting on mobile data");
         }
@@ -418,25 +448,30 @@ public class MainActivity extends AppCompatActivity {
 
     private void showChosenSpeakers() {
         List<String> t = savedTargets();
+        boolean direct = CaptureService.isDirect(prefs);
         ViewGroup box = findViewById(R.id.speakerChosen);
         box.removeAllViews();
         JSONObject models = savedModels();
         if (t.isEmpty()) {
-            addChosen(box, getDrawable(R.drawable.ic_device_speaker), "Relay default");
+            addChosen(box, getDrawable(R.drawable.ic_device_speaker),
+                    direct ? "No speaker chosen" : "Relay default");
         }
         for (String name : t) {
             // With no saved model this is the plain speaker picture.
             addChosen(box, getDrawable(DeviceKind.of(models.optString(name)).icon), name);
         }
-        speakerHelp.setText(t.isEmpty()
-                ? "Plays on the speakers the relay was started with (its --target setting). "
+        String none = direct
+                ? "Tap Choose speakers: this phone looks for AirPlay speakers on your Wi-Fi."
+                : "Plays on the speakers the relay was started with (its --target setting). "
                         + "Tap Choose speakers to see every AirPlay speaker the relay can find and "
-                        + "pick your own."
-                : "Plays on exactly these. Choose several to play on all of them at once (they may drift "
-                        + "slightly apart, since each speaker keeps its own clock). Pick Relay default to go back.");
+                        + "pick your own.";
+        String some = "Plays on exactly these. Choose several to play on all of them at once (they may drift "
+                + "slightly apart, since each speaker keeps its own clock)."
+                + (direct ? "" : " Pick Relay default to go back.");
+        speakerHelp.setText(t.isEmpty() ? none : some);
     }
 
-    /** Ask the relay which AirPlay receivers it can see, then let the user tick any number. */
+    /** Ask the relay or this phone's engine for AirPlay receivers, then let the user tick any number. */
     private void pickSpeakers() {
         if (picker != null && picker.isShowing()) {
             return;
@@ -461,17 +496,27 @@ public class MainActivity extends AppCompatActivity {
                             .putString(PREF_MODELS, models.toString()).apply();
                     showChosenSpeakers();
                 })
-                .setNeutralButton("Relay default", (d, w) -> {
-                    prefs.edit().putString("targets", "").remove(PREF_MODELS).apply();
-                    showChosenSpeakers();
-                })
                 .setNegativeButton("Cancel", null);
+        if (CaptureService.isDirect(prefs)) {
+            // The engine runs while this list is open, or for as long as a cast needs it.
+            DirectEngine.hold(this);
+            dialog.builder().setOnDismissListener(d -> DirectEngine.release());
+        } else {
+            dialog.builder().setNeutralButton("Relay default", (d, w) -> {
+                prefs.edit().putString("targets", "").remove(PREF_MODELS).apply();
+                showChosenSpeakers();
+            });
+        }
         picker = dialog;
         dialog.show();
         loadSpeakers(dialog, rows);
     }
 
     private void loadSpeakers(PickerDialog dialog, List<PickerDialog.Row> rows) {
+        if (CaptureService.isDirect(prefs)) {
+            loadOwnSpeakers(dialog, rows);
+            return;
+        }
         dialog.showLoading("Asking the relay for speakers. This can take a while.");
         String[] addresses = urlField.getText().toString().trim().split("\\s+");
         String id = cfIdField.getText().toString().trim();
@@ -511,14 +556,74 @@ public class MainActivity extends AppCompatActivity {
             final String err = error;
             handler.post(() -> {
                 if (dialog.isShowing()) {
-                    showSpeakers(dialog, rows, result, relay, err);
+                    showSpeakers(dialog, rows, result, relay, null, err);
                 }
             });
         }, "audiobridge-speakers").start();
     }
 
+    /**
+     * "This phone (no relay)": start the engine and ask it for speakers. What the dialog says
+     * shows how far this got: Python, pyatv, the number of speakers, or the error.
+     */
+    private void loadOwnSpeakers(PickerDialog dialog, List<PickerDialog.Row> rows) {
+        Runnable retry = () -> loadSpeakers(dialog, rows);
+        if (NetworkCheck.checkDirect(this) != NetPolicy.Verdict.ALLOWED) {
+            dialog.showMessage("This phone (no relay) needs Wi-Fi or Ethernet to find speakers. Connect "
+                    + "to the same network as the speakers, then try again.", retry);
+            return;
+        }
+        dialog.showLoading("Starting the engine on this phone. The first start can take a while.");
+        DirectEngine.start(this, (address, evidence) -> {
+            if (!dialog.isShowing()) {
+                return;
+            }
+            if (address == null) {
+                dialog.showMessage(evidence, retry);
+                return;
+            }
+            dialog.showLoading(evidence + " Looking for speakers. This can take a while.");
+            askOwnEngine(dialog, rows, address, evidence);
+        });
+    }
+
+    private void askOwnEngine(PickerDialog dialog, List<PickerDialog.Row> rows, String address,
+                              String evidence) {
+        new Thread(() -> {
+            String body = null;
+            String error = "";
+            try {
+                // Waits longer than the engine allows a search to take. No proxy: the address
+                // holds the engine's token.
+                OkHttpClient own = http.newBuilder().readTimeout(35, TimeUnit.SECONDS)
+                        .proxy(Proxy.NO_PROXY).build();
+                HttpUrl url = HttpUrl.get(address.replaceFirst("^ws", "http"))
+                        .newBuilder().encodedPath("/devices").build();
+                try (Response r = own.newCall(new Request.Builder().url(url).build()).execute()) {
+                    if (r.isSuccessful() && r.body() != null) {
+                        body = r.body().string();
+                    } else {
+                        error = r.code() == 500 ? "The search failed: " + DirectEngine.lastScanError()
+                                : "The engine answered with error " + r.code() + ".";
+                    }
+                }
+            } catch (Exception e) {
+                // Not the message, which could repeat the address.
+                error = "Could not ask the engine (" + e.getClass().getSimpleName() + ").";
+            }
+            final String result = body;
+            final String err = evidence + " " + error;
+            handler.post(() -> {
+                if (dialog.isShowing()) {
+                    showSpeakers(dialog, rows, result, "", evidence, err);
+                }
+            });
+        }, "audiobridge-speakers").start();
+    }
+
+    /** evidence is set when this phone's engine answered, and null when a relay did. */
     private void showSpeakers(PickerDialog dialog, List<PickerDialog.Row> rows, String json, String relay,
-                              String error) {
+                              String evidence, String error) {
         Runnable retry = () -> loadSpeakers(dialog, rows);
         if (json == null) {
             dialog.showMessage(error, retry);
@@ -532,14 +637,19 @@ public class MainActivity extends AppCompatActivity {
                 found.add(speakerRow(arr.getJSONObject(i), saved));
             }
         } catch (Exception e) {
-            dialog.showMessage("The speaker list from the relay at " + relay + " could not be read.", retry);
+            dialog.showMessage(evidence != null ? evidence + " The speaker list could not be read."
+                    : "The speaker list from the relay at " + relay + " could not be read.", retry);
             return;
         }
         if (found.isEmpty()) {
-            dialog.showMessage("The relay at " + relay + " sees no AirPlay speakers right now. "
+            dialog.showMessage((evidence != null
+                    ? evidence + " Found 0 speakers. Check that the phone is on the same Wi-Fi as the "
+                            + "speakers. "
+                    : "The relay at " + relay + " sees no AirPlay speakers right now. ")
                     + "Discovery can miss a speaker for a moment, so trying again may help.", retry);
             return;
         }
+        int count = found.size();
         // A saved speaker the relay did not list stays, ticked, or Save would drop it.
         Set<String> listed = new HashSet<>();
         JSONObject models = savedModels();
@@ -573,12 +683,16 @@ public class MainActivity extends AppCompatActivity {
         }
         rows.clear();
         rows.addAll(found);
-        dialog.showRows("Found by the relay at " + relay + ". This phone sends sound to the relay, "
-                + "and the relay plays it on these over AirPlay. Tick any number.", rows, true, null);
+        dialog.showRows(evidence != null
+                ? evidence + " Found " + count + (count == 1 ? " speaker" : " speakers")
+                        + ". This phone plays to them itself over AirPlay. Tick any number."
+                : "Found by the relay at " + relay + ". This phone sends sound to the relay, "
+                        + "and the relay plays it on these over AirPlay. Tick any number.", rows, true, null);
     }
 
     /** Everything beyond the name is optional: older relays send less. */
     private PickerDialog.Row speakerRow(JSONObject o, List<String> saved) throws JSONException {
+        boolean direct = CaptureService.isDirect(prefs);
         String name = o.getString("name");
         PickerDialog.Row row = new PickerDialog.Row(name, name);
         row.checked = saved.contains(name);
@@ -595,11 +709,20 @@ public class MainActivity extends AppCompatActivity {
         }
         if (o.optBoolean("in_use", false)) {
             // This may well be this phone's own cast.
-            row.status("In use through this relay", PickerDialog.Tone.NEUTRAL);
+            row.status(direct ? "In use by this phone's cast" : "In use through this relay",
+                    PickerDialog.Tone.NEUTRAL);
         }
         switch (o.optString("pairing", "")) {
             case "needed":
-                row.status("Needs pairing on the relay", PickerDialog.Tone.WARN);
+                if (direct) {
+                    // The engine does not pair, so it could not play there.
+                    row.status("Needs pairing, not available in this mode yet", PickerDialog.Tone.WARN);
+                    row.checked = false;
+                    row.locked = true;
+                    row.faded = true;
+                } else {
+                    row.status("Needs pairing on the relay", PickerDialog.Tone.WARN);
+                }
                 break;
             case "paired":
                 row.status("Paired with the relay", PickerDialog.Tone.OK);
@@ -687,14 +810,21 @@ public class MainActivity extends AppCompatActivity {
         }
         problem = "";
         String url = urlField.getText().toString().trim();
-        if (url.isEmpty()) {
-            showProblem("Enter at least one relay address");
-            return;
-        }
-        for (String line : url.split("\\s+")) {
-            if (!line.startsWith("ws://") && !line.startsWith("wss://")) {
-                showProblem("Each relay address must start with ws:// or wss://");
+        if (CaptureService.isDirect(prefs)) {
+            if (savedTargets().isEmpty()) {
+                showProblem("Choose at least one speaker first");
                 return;
+            }
+        } else {
+            if (url.isEmpty()) {
+                showProblem("Enter at least one relay address");
+                return;
+            }
+            for (String line : url.split("\\s+")) {
+                if (!line.startsWith("ws://") && !line.startsWith("wss://")) {
+                    showProblem("Each relay address must start with ws:// or wss://");
+                    return;
+                }
             }
         }
         prefs.edit()
@@ -762,6 +892,7 @@ public class MainActivity extends AppCompatActivity {
                 .putExtra(CaptureService.EXTRA_MUTE, prefs.getBoolean("mute", false))
                 .putExtra(CaptureService.EXTRA_TARGETS, prefs.getString("targets", ""))
                 .setAction(CaptureService.ACTION_START)
+                .putExtra(CaptureService.EXTRA_DIRECT, CaptureService.isDirect(prefs))
                 .putExtra(CaptureService.EXTRA_CODE, result)
                 .putExtra(CaptureService.EXTRA_DATA, data)
                 .putExtra(CaptureService.EXTRA_URL, prefs.getString("url", ""))
