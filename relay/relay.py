@@ -705,8 +705,10 @@ async def run(relay, host, port, listening=None):
     asyncio.get_running_loop().set_exception_handler(quiet_unreachable)
     background = [asyncio.create_task(relay.janitor()), asyncio.create_task(relay.refresher())]
     try:
+        # /devices is answered during the opening handshake, and waiting for one scan then
+        # making another takes longer than the 10 s that websockets allows by default.
         async with serve(relay.handler, host, port, max_size=2**20, close_timeout=2,
-                         process_request=relay.process_request) as server:
+                         open_timeout=30, process_request=relay.process_request) as server:
             used = server.sockets[0].getsockname()[1]
             log.info("Listening on %s:%d", host, used)
             if listening:

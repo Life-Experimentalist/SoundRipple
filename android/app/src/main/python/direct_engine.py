@@ -5,7 +5,6 @@ and the app talks to it the same way it talks to a relay somewhere else. It neve
 advertises itself and never pairs.
 """
 import asyncio
-import functools
 import logging
 import os
 import secrets
@@ -26,12 +25,6 @@ LATENCY_MS = 200    # relay.py's default
 START_TIMEOUT = 15  # seconds for the engine to start listening
 DRAIN_TIMEOUT = 3   # seconds stop() waits for speaker sessions to end properly
 STOP_TIMEOUT = 8    # seconds stop() then waits for the engine's thread
-OPEN_TIMEOUT = 30   # seconds a request may take to be answered, /devices included
-
-# relay.run() keeps websockets' limit of 10 s, and /devices is answered inside it. Waiting
-# for the background scan and then scanning again takes longer, and the request was dropped.
-# An open_timeout given by relay.run() itself would win over this one.
-relay.serve = functools.partial(relay.serve, open_timeout=OPEN_TIMEOUT)
 
 _lock = threading.Lock()
 _engine = None

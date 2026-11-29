@@ -11,7 +11,7 @@ import capture
 import client
 import engine
 
-VERSION = "1.9"
+VERSION = "1.10"
 NOT_CASTING = "Not casting"
 NO_SPEAKER_CHOSEN = "Choose at least one speaker first"
 LOOKING = "Looking for the relay"
