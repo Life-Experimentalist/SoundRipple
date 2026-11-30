@@ -14,6 +14,14 @@ From a folder:
 powershell -ExecutionPolicy RemoteSigned -File C:\path\to\release\install.ps1 -Source C:\path\to\release
 ```
 
+If a browser downloaded that `install.ps1`, Windows PowerShell refuses to run it because it is not signed ("is not digitally signed"). If you trust where it came from, unblock it once, then run the command above:
+
+```powershell
+Unblock-File C:\path\to\release\install.ps1
+```
+
+The one-line commands below do not save the script as a file, so this does not apply to them.
+
 From a GitHub release made with `--repo` (one line):
 
 ```powershell
