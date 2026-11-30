@@ -21,7 +21,7 @@ The user may not know what a terminal is. Give one step at a time, say what it d
 
 ### 1. Find out whether a relay is needed
 
-Ask what they cast from. The Windows app works without a separate relay when the PC is on the same network as the speakers: choose "This PC" under "Send through" and stop here. The Android app currently needs a relay.
+Ask what they cast from. The Windows app works without a separate relay when the PC is on the same network as the speakers: choose "This PC" under "Send through" and stop here. The Android app can also work without one ("This phone (no relay)"), on the same network as the speakers. That mode is new, playing sound from it is not confirmed, and it cannot pair a speaker that asks for a code.
 
 ### 2. Find the relay computer
 

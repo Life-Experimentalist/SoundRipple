@@ -75,7 +75,7 @@ It packs the last commit of `windows/`, `relay/`, `LICENSE` and `install.ps1`, a
 
 Copy the APK to the phone and open it. Android asks you to allow installing apps from the app you opened it with. You need Android 10 or newer on a 64-bit ARM phone.
 
-No cable or `adb` is needed. If something goes wrong, tap "Share debug log" at the bottom of the app and send the text to whoever is helping you. It holds your phone model, its local addresses, your speaker names and what the app logged. Your token and Cloudflare Access values are taken out, but read it before you post it somewhere public.
+No cable or `adb` is needed. If something goes wrong, tap "Settings" at the top of the app, then "Share debug log", and send the text to whoever is helping you. It holds your phone model, its local addresses, your speaker names and what the app logged. Your token and Cloudflare Access values are taken out, but read it before you post it somewhere public.
 
 - **Updates:** installing a newer APK over the old one keeps your settings, as long as both were signed with the same key. The app does not update itself yet.
 - **If you build APKs:** debug builds are signed with the key in `.android/debug.keystore` in your user folder. Keep a private backup of that file and never add it to the project. If it is lost or changes, the app has to be removed and installed again, which loses its settings.

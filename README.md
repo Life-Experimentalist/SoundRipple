@@ -12,7 +12,7 @@ The relay is a small Python program. It can run on any machine that is on the sa
 
 Neither app needs a separate relay when it is on the same network as the speakers: each can run the relay code inside itself. The Windows app calls this This PC mode (see [windows/README.md](windows/README.md)). It can also use a separate relay: in its default Auto mode it uses your relay when one answers and This PC otherwise. The Android app calls it This phone (no relay).
 
-This phone mode is new and has only been compiled. It has never run on a phone, so treat it as untested. Its Python code was tried on a PC with the same pyatv version, without playing to a speaker. It runs the relay code inside the app with Python ([Chaquopy](https://chaquo.com/chaquopy/)) and an older pyatv (0.16.1) than the relay uses, and the relay inside it only listens to the phone itself. The phone has to be on the same Wi-Fi or Ethernet network as the speakers. A speaker that needs pairing, as some Apple TVs do, is listed but cannot be picked yet; HomePods need no pairing. The Speakers button shows whether Python and pyatv started, how many speakers were found, and any error. A new install with no relay address starts in this mode, and one with a saved relay stays on Relay. With it, a debug build of the APK is about 24 MB. No release build with it has been made, so this does not compare directly with the released 1.9, which is about 13 MB without it. The app now installs only on 64-bit ARM phones, whichever mode you use. Building it needs Python 3.13 on the build machine and a network connection.
+This phone mode is new. On one phone it has started and listed the speakers. Playing sound from it has not been confirmed, so treat playback as untested. Its Python code was tried on a PC with the same pyatv version, without playing to a speaker. It runs the relay code inside the app with Python ([Chaquopy](https://chaquo.com/chaquopy/)) and an older pyatv (0.16.1) than the relay uses, and the relay inside it only listens to the phone itself. The phone has to be on the same Wi-Fi or Ethernet network as the speakers. A speaker that needs pairing, as some Apple TVs do, is listed but cannot be picked yet; HomePods need no pairing. The Speakers button shows how many speakers were found. When something fails it also shows whether Python and pyatv started, and the error. A new install with no relay address starts in this mode, and one with a saved relay stays on Relay. With it, a debug build of the APK is about 24 MB. No release build with it has been made, so this does not compare directly with the released 1.9, which is about 13 MB without it. The app now installs only on 64-bit ARM phones, whichever mode you use. Building it needs Python 3.13 on the build machine and a network connection.
 
 ## Install the apps
 
@@ -46,7 +46,7 @@ Some receivers, an Apple TV for example, refuse a stream until you pair once wit
 uv run python pair.py "Receiver name" airplay
 ```
 
-Type the code into `pair_pin.txt` next to `pair.py` when the TV shows it. The result is saved in `relay/credentials.json`. Keep that file private. Changing the Apple TV's AirPlay setting to allow anyone on the same network avoids pairing.
+Type the code into `pair_pin.txt` next to `pair.py` when the TV shows it. The result is saved in `relay/credentials.json`. Keep that file private. Whether a receiver asks for this depends on the receiver and its AirPlay settings. Whether changing those settings removes the need to pair has not been tried here.
 
 ### As a service
 
