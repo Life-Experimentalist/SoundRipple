@@ -56,7 +56,6 @@ import logging
 import os
 import re
 import secrets
-import shutil
 import subprocess
 import sys
 import time
@@ -160,9 +159,20 @@ VPN_NETWORKS = LAN_NETWORKS + (ipaddress.ip_network("100.64.0.0/10"),)
 HOME_LABEL = "Home network or hotspot (Wi-Fi or cable)"
 
 
+def find_tool(name):
+    """A command's full path, from the absolute folders in PATH only. On Windows shutil.which
+    also searches the current folder, where anyone who can drop a file there could plant one."""
+    file = name + ".exe" if os.name == "nt" else name
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        path = os.path.join(folder, file)
+        if os.path.isabs(folder) and os.path.isfile(path) and os.access(path, os.X_OK):
+            return path
+    return None
+
+
 def cli_output(*command):
     """What a command line tool prints, or "" when it is missing, fails or hangs."""
-    path = shutil.which(command[0])
+    path = find_tool(command[0])
     if not path:
         return ""
     try:

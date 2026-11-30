@@ -962,6 +962,22 @@ def test_find_routes():
     unknown = r.find_routes(adapters, run("", team))
     assert ("Tailscale or Headscale", "100.101.102.103") in unknown, unknown
     assert r.cli_output("audiobridge-no-such-tool") == ""
+    # A file planted in the current folder is not run, only one in an absolute PATH folder.
+    name = "audiobridge-planted"
+    was_here, was_path = os.getcwd(), os.environ.get("PATH", "")
+    with tempfile.TemporaryDirectory() as folder:
+        planted = os.path.join(folder, name + (".exe" if os.name == "nt" else ""))
+        open(planted, "w").close()
+        os.chmod(planted, 0o755)
+        try:
+            os.chdir(folder)
+            os.environ["PATH"] = os.pathsep.join(["", "."])
+            assert r.find_tool(name) is None
+            os.environ["PATH"] = folder
+            assert r.find_tool(name) == planted
+        finally:
+            os.chdir(was_here)
+            os.environ["PATH"] = was_path
 
 
 def test_show_setup():
