@@ -1,0 +1,110 @@
+{
+	"$schema": "https://vkrishna04.me/schemas/project-manifest.schema.json",
+	"manifestVersion": 2,
+	"name": "AudioBridge",
+	"tagline": "Android and Windows sound on AirPlay speakers",
+	"summary": "AudioBridge plays the sound of an Android phone or a Windows PC on AirPlay speakers such as HomePods, with no Apple device in between. The apps can send it straight to the speakers or through a small self-hosted relay that you reach over your own network or VPN.",
+	"status": "active",
+	"category": "Audio and networking",
+	"tier": "featured",
+	"icon": "FaBroadcastTower",
+	"readme": true,
+	"period": {
+		"start": "2026-11",
+		"end": null
+	},
+	"technologies": [
+		"Java",
+		"Android",
+		"AudioPlaybackCapture",
+		"Chaquopy",
+		"Python",
+		"pyatv",
+		"AirPlay (RAOP)",
+		"WebSocket",
+		"asyncio",
+		"mDNS",
+		"pywebview",
+		"OkHttp",
+		"Material Components",
+		"systemd",
+		"PowerShell",
+		"Tailscale",
+		"Cloudflare WARP"
+	],
+	"tags": [
+		"airplay",
+		"homepod",
+		"android",
+		"windows",
+		"audio-streaming",
+		"self-hosted",
+		"networking",
+		"raspberry-pi",
+		"open-source"
+	],
+	"highlights": [
+		"Captures other apps' sound on Android with the system capture API, for the whole phone or for a single app.",
+		"Streams raw 16-bit, 44.1 kHz stereo audio over a WebSocket to a Python relay, which sends it to one or more AirPlay speakers with pyatv.",
+		"Needs no separate server at home: the Windows app can run the relay code inside itself, and the Android app has an experimental mode that does the same with embedded Python.",
+		"Takes an ordered list of relay addresses, so the home network is tried first and a private route such as Tailscale, WireGuard or Cloudflare WARP is the fallback away from home.",
+		"The relay's setup command detects home network, hotspot and VPN routes and prints the address lines to paste into the app.",
+		"Several phones and PCs can share one relay: it decides who plays on each speaker, and a short notification sound does not take a speaker away.",
+		"A delay setting from 100 to 2000 ms trades latency against stutter for each device.",
+		"On Android, audio is held back on mobile data and metered Wi-Fi until you allow it."
+	],
+	"metrics": [
+		{
+			"label": "Parts",
+			"value": "3",
+			"detail": "Android app, Windows app and relay."
+		},
+		{
+			"label": "Android",
+			"value": "10+",
+			"detail": "64-bit ARM phones."
+		},
+		{
+			"label": "Delay range",
+			"value": "100-2000 ms",
+			"detail": "Chosen by each device. Values under 200 ms are untested."
+		}
+	],
+	"sections": [
+		{
+			"type": "prose",
+			"heading": "How it works",
+			"body": "Android and Windows have no built-in way to send system sound to a HomePod. AudioBridge captures the audio on the phone or PC and passes it to a relay: a small Python program on a machine that shares a network with the speakers, such as a Raspberry Pi, a mini PC or the PC itself. The relay speaks AirPlay to the speakers. Only the WebSocket connection has to travel between networks, so the AirPlay traffic stays at home."
+		},
+		{
+			"type": "code",
+			"heading": "Signal path",
+			"body": "phone or PC  --WebSocket, raw audio-->  relay  --AirPlay-->  speakers"
+		},
+		{
+			"type": "list",
+			"heading": "Networking",
+			"items": [
+				"Works on the home network, on a hotspot, or through a VPN or overlay network you already use.",
+				"Designed to stay private: no public hostname or port forward is needed.",
+				"Access is protected by a token. Plain ws:// is not encrypted, so away from home it belongs inside a VPN.",
+				"A fixed UDP port range keeps the relay machine's firewall rule narrow, because AirPlay speakers send packets back to the relay."
+			]
+		},
+		{
+			"type": "list",
+			"heading": "What is not proven yet",
+			"items": [
+				"Playing sound in the Android app's no-relay mode has not been confirmed. It starts and lists speakers.",
+				"The Android no-relay mode cannot pair a speaker that asks for a code.",
+				"The Android mobile data limit has not been tried on a phone.",
+				"Several speakers play together but are not sample-accurate with each other.",
+				"Some Android apps block capture of their audio."
+			]
+		}
+	],
+	"seo": {
+		"title": "AudioBridge: play Android and Windows audio on HomePod",
+		"description": "Free Android and Windows apps that play your phone or PC sound on HomePod and other AirPlay speakers, directly or through a self-hosted relay."
+	}
+}
