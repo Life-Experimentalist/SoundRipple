@@ -20,6 +20,7 @@ import webview  # noqa: E402
 
 import client  # noqa: E402
 import tray  # noqa: E402
+import updates  # noqa: E402
 from api import Api  # noqa: E402
 
 TITLE = "AudioBridge"
@@ -68,6 +69,7 @@ def main():
     icon.attach()  # it also handles closing: hide to the tray, or shut down
     if INSTANCE:  # by the time the page has loaded the window can be shown
         window.events.loaded += lambda: INSTANCE.watch(icon.open)
+    updates.start(os.path.dirname(os.path.abspath(__file__)))  # installed copies only
     try:
         webview.start(icon=os.path.join(ui_folder(), "icon.ico"))  # the built exe has it too
     except Exception as exc:
