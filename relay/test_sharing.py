@@ -928,16 +928,54 @@ def refusal(*args):
     raise AssertionError("did not stop")
 
 
+def test_find_routes():
+    def run(prefs, account):
+        def fake(*command):
+            return {"tailscale": prefs, "warp-cli": account}[command[0]]
+        return fake
+
+    hosted = '{"ControlURL": "https://controlplane.tailscale.com"}'
+    team = "Account type: Team\nOrganization: made-up\n"
+    adapters = [
+        adapter("{1}", "100.96.0.9", description="Cloudflare WARP Interface Tunnel", friendly="CloudflareWARP"),
+        adapter("{2}", "100.101.102.103", description="Tailscale Tunnel", friendly="Tailscale"),
+        adapter("{3}", "10.0.0.12", description="Intel Wi-Fi 6", friendly="Wi-Fi"),
+        adapter("{4}", "192.168.137.1", description="Microsoft Wi-Fi Direct Virtual Adapter #2"),
+        adapter("{5}", "172.20.0.1", description="Hyper-V Virtual Ethernet Adapter",
+                friendly="vEthernet (WSL (Hyper-V firewall))"),
+        adapter("docker0", "172.17.0.1"), adapter("br-12ab", "172.18.0.1"),
+        adapter("wg0", "10.200.0.2"), adapter("zt5u4abc", "10.147.0.3"), adapter("tun0", "10.8.0.4"),
+        adapter("tailscale1", "169.254.1.1"),  # not connected
+    ]
+    got = r.find_routes(adapters, run(hosted, team))
+    assert got == [(r.HOME_LABEL, "10.0.0.12"),
+                   ("This computer's own hotspot or Wi-Fi Direct", "192.168.137.1"),
+                   ("Tailscale", "100.101.102.103"), ("Cloudflare WARP (Zero Trust)", "100.96.0.9"),
+                   ("WireGuard", "10.200.0.2"), ("ZeroTier", "10.147.0.3"), ("Another VPN", "10.8.0.4")], got
+    # The consumer 1.1.1.1 app, or no warp-cli at all, gives no WARP line.
+    for account in ("Account type: Free\n", "Account type: Unlimited\n", ""):
+        got = r.find_routes(adapters, run(hosted, account))
+        assert "100.96.0.9" not in [a for _, a in got] and len(got) == 6, got
+    own = r.find_routes(adapters, run('{"ControlURL": "https://head.example.net"}', team))
+    assert ("Headscale or another control server of your own", "100.101.102.103") in own, own
+    assert "head.example.net" not in str(own)
+    unknown = r.find_routes(adapters, run("", team))
+    assert ("Tailscale or Headscale", "100.101.102.103") in unknown, unknown
+    assert r.cli_output("audiobridge-no-such-tool") == ""
+
+
 def test_show_setup():
     out = Terminal()
-    r.show_setup("fake&a b+c", ["10.0.0.5", "192.168.1.50"], 9000, out)
+    r.show_setup("fake&a b+c", [("Home", "10.0.0.5"), ("Tailscale", "100.64.0.7")], 9000, out)
     lines = out.getvalue().splitlines()
-    assert lines[0].startswith("Warning:") and lines[1:] == [
-        "ws://10.0.0.5:9000/?token=fake%26a%20b%2Bc", "ws://192.168.1.50:9000/?token=fake%26a%20b%2Bc"], lines
-    assert parse_qs(urlsplit(lines[1]).query)["token"] == ["fake&a b+c"], "the relay must read it back"
+    assert lines[0].startswith("Warning:") and lines[-2:] == [
+        "ws://10.0.0.5:9000/?token=fake%26a%20b%2Bc", "ws://100.64.0.7:9000/?token=fake%26a%20b%2Bc"], lines
+    assert "  2. 100.64.0.7  Tailscale" in lines and lines[-3] == "", lines
+    assert parse_qs(urlsplit(lines[-1]).query)["token"] == ["fake&a b+c"], "the relay must read it back"
+    one = [("Home", "10.0.0.5")]
     log_file = io.StringIO()  # a service log, a pipe or a file is not a terminal
-    assert "fake-token" not in refusal("fake-token", ["10.0.0.5"], 9000, log_file) and not log_file.getvalue()
-    assert "relay.env" in refusal(None, ["10.0.0.5"], 9000, Terminal())
+    assert "fake-token" not in refusal("fake-token", one, 9000, log_file) and not log_file.getvalue()
+    assert "relay.env" in refusal(None, one, 9000, Terminal())
     assert "--lan-address" in refusal("fake-token", [], 9000, Terminal())
 
 
@@ -959,7 +997,7 @@ async def test_show_setup_command():
     finally:
         r.pyatv.scan, sys.argv = saved
         logging.getLogger().removeHandler(handler)
-    assert out.getvalue().splitlines()[1:] == ["ws://10.0.0.5:8765/?token=fake-token"], out.getvalue()
+    assert out.getvalue().splitlines()[-1] == "ws://10.0.0.5:8765/?token=fake-token", out.getvalue()
     assert "fake-token" not in logged.getvalue()
 
 
@@ -1033,6 +1071,7 @@ async def main():
     test_lan_addresses()
     await test_advertise()
     test_find_token()
+    test_find_routes()
     test_show_setup()
     await test_show_setup_command()
     await test_failed_advertisement_leaves_the_relay_running()

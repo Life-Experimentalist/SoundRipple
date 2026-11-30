@@ -79,13 +79,17 @@ On the relay computer, in a terminal window:
 ~/audiobridge/.venv/bin/python ~/audiobridge/relay.py --show-setup
 ```
 
-It prints a warning and then one line for each home network address of that computer, like this:
+It prints a warning, a list of the ways it found to reach that computer, and then one address line for each, like this (the warning and a note are left out here):
 
 ```
+  1. 192.168.1.50  Home network or hotspot (Wi-Fi or cable)
+  2. 100.101.102.103  Tailscale
+
 ws://192.168.1.50:8765/?token=YOUR_TOKEN
+ws://100.101.102.103:8765/?token=YOUR_TOKEN
 ```
 
-Put one whole line into the "Relay addresses" box of the app. If there are several lines, use the one on the same network as your phone or PC: the first numbers usually match your phone's own address in its Wi-Fi settings. Then choose your speakers and press "Start casting".
+Copy all the address lines into the "Relay addresses" box of the app. The app tries them from the top and uses the first one that answers. Then choose your speakers and press "Start casting".
 
 Good to know:
 
@@ -93,7 +97,10 @@ Good to know:
 - If you installed with `--port`, add the same number: `--show-setup --port 9000`. The command does not look up the port the service uses, and shows 8765 unless you say otherwise.
 - The token lives in the file `relay.env` next to `relay.py`, which after installing is `audiobridge/relay.env` in your home folder. It holds one line, `AUDIOBRIDGE_TOKEN=...`. Keep it private. `--show-setup` uses a token given with `--token` first, then the `AUDIOBRIDGE_TOKEN` environment setting, then this file.
 - The command only writes to a terminal window. It refuses to write into a file, another program or a service log.
-- If it finds no address, or not the one you need, name it yourself: `--show-setup --lan-address 192.168.1.50`. It finds only the usual home network addresses (IPv4, starting 10, 192.168, or 172.16 to 172.31) and skips connections that look like a VPN or a container.
+- It looks for IPv4 addresses on your home network (including a phone hotspot the relay computer has joined), on the computer's own hotspot, and on Tailscale, Headscale, Cloudflare WARP, WireGuard, ZeroTier, NetBird and other VPN connections. Connections used only by containers and virtual machines are left out. VPNs are recognised by the name of the connection, so one with an unusual name can be missed or get the wrong label.
+- WARP is listed only when it is signed in to a Zero Trust organisation. The ordinary 1.1.1.1 app cannot lead back to your computer. To tell Tailscale from Headscale, and Zero Trust from 1.1.1.1, it asks the `tailscale` and `warp-cli` commands on that computer.
+- A listed address has only been found on the relay computer. That does not show your phone can reach it: see [Check that the address works](#check-that-the-address-works).
+- If it finds no address, or not the one you need, name it yourself: `--show-setup --lan-address 192.168.1.50`.
 
 Your router may give the relay computer a new address after a while. If the app suddenly cannot reach it, run the command again. A fixed (reserved) address in your router's settings prevents this.
 
@@ -105,19 +112,16 @@ ssh -t USER@RELAY_ADDRESS "cd ~/audiobridge && .venv/bin/python relay.py --show-
 
 ## Away from home: which address to use
 
-The token is the same everywhere. Only the address changes: it has to be an address of the relay computer that your phone or PC can reach from where it is right now. `--show-setup` prints only home network addresses, so for a VPN you swap the address in the line:
+The token is the same everywhere. Only the address changes: it has to be an address of the relay computer that your phone or PC can reach from where it is right now. `--show-setup` lists the VPN addresses it finds on the relay computer. These VPN lines have not been tried from a phone yet.
 
-```
-ws://ADDRESS:8765/?token=YOUR_TOKEN
-```
-
-| How you get home | Address to use | Where to find it |
+| How you get home | Address to use | Where to find it if it is not listed |
 |---|---|---|
 | Tailscale or Headscale | The relay computer's tailnet address (starts with `100.`) or its tailnet name | `tailscale ip -4` on the relay computer |
 | WireGuard or another VPN | The home address if the VPN carries your home network, otherwise the relay computer's address inside the VPN | Your VPN settings |
-| Cloudflare WARP (Zero Trust) | The private address you added as a route (see below) | Cloudflare dashboard, **Networking** > **Routes** |
+| Cloudflare WARP, with WARP also on the relay computer | The relay computer's WARP address. Your Zero Trust settings have to let your devices reach each other, and send that address through WARP | `--show-setup` |
+| Cloudflare WARP, through a tunnel at home | The private address you added as a route (see below) | Cloudflare dashboard, **Networking** > **Routes** |
 
-Add the new line under your home line in "Relay addresses". The app tries them from the top.
+A line you add yourself looks like `ws://ADDRESS:8765/?token=YOUR_TOKEN`. Put it under your home line in "Relay addresses". The app tries them from the top. The address of a tunnel route is not on the relay computer, so `--show-setup` cannot find it.
 
 ### Cloudflare WARP
 

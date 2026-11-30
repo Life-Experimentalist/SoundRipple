@@ -63,7 +63,7 @@ Ask the user to run this in their own terminal, adding `--port N` if the service
 ~/audiobridge/.venv/bin/python ~/audiobridge/relay.py --show-setup
 ```
 
-They put one whole line into the app's "Relay addresses" box, choose speakers and press "Start casting". With several lines, they pick the address on the same network as their phone. If no suitable address appears, add `--lan-address THE.RIGHT.IP.ADDRESS`.
+It lists what it found (home network or hotspot, then VPNs such as Tailscale, Headscale or Cloudflare WARP on Zero Trust). They copy all the address lines into the app's "Relay addresses" box, choose speakers and press "Start casting". The app tries the lines from the top. A listed line is not proof that the phone can reach it: for each way they want to use, have them open `http://ADDRESS:8765/devices` on the phone, without the token, and look for `bad token`. VPN lines have not been tried from a phone yet. If no suitable address appears, add `--lan-address THE.RIGHT.IP.ADDRESS`.
 
 ### 7. Check it works
 

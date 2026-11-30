@@ -54,7 +54,10 @@ import ipaddress
 import json
 import logging
 import os
+import re
 import secrets
+import shutil
+import subprocess
 import sys
 import time
 from array import array
@@ -148,6 +151,100 @@ def lan_addresses(adapters=None):
     return list(dict.fromkeys(found))
 
 
+# Containers and virtual machines: nothing outside this computer reaches these.
+INSIDE_PARTS = ("docker", "veth", "podman", "cni", "flannel", "cilium", "kube", "vmware",
+                "hyper-v", "virtualbox")
+INSIDE_STARTS = ("br-", "virbr", "cali")
+# VPNs and their relatives also use this range (Tailscale, Headscale, WARP).
+VPN_NETWORKS = LAN_NETWORKS + (ipaddress.ip_network("100.64.0.0/10"),)
+HOME_LABEL = "Home network or hotspot (Wi-Fi or cable)"
+
+
+def cli_output(*command):
+    """What a command line tool prints, or "" when it is missing, fails or hangs."""
+    path = shutil.which(command[0])
+    if not path:
+        return ""
+    try:
+        done = subprocess.run([path, *command[1:]], capture_output=True, text=True, errors="replace",
+                              stdin=subprocess.DEVNULL, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return done.stdout if done.returncode == 0 else ""
+
+
+def tailscale_label(run):
+    """Headscale uses the Tailscale client, so only the control server tells them apart."""
+    try:
+        url = json.loads(run("tailscale", "debug", "prefs")).get("ControlURL") or ""
+        host = urlsplit(url).hostname or ""
+    except (ValueError, AttributeError):
+        return "Tailscale or Headscale"
+    if not url or host.endswith(".tailscale.com"):
+        return "Tailscale"
+    return "Headscale or another control server of your own"
+
+
+def warp_label(run):
+    """None for the consumer 1.1.1.1 app, which cannot lead back to this computer."""
+    # The rest of this output identifies the account, so only this one line is looked at.
+    if re.search(r"^\s*Account type:\s*Team\s*$", run("warp-cli", "registration", "show"), re.MULTILINE):
+        return "Cloudflare WARP (Zero Trust)"
+    return None
+
+
+def other_route(names, run):
+    """(place in the order, label) for an adapter that is not the home network, or None."""
+    def has(*parts):
+        return any(part in name for name in names for part in parts)
+
+    def starts(*prefixes):
+        return any(name.startswith(prefixes) for name in names)
+
+    if has("wi-fi direct"):  # Windows' own hotspot; its name also says "virtual"
+        return 1, "This computer's own hotspot or Wi-Fi Direct"
+    if has(*INSIDE_PARTS) or starts(*INSIDE_STARTS):
+        return None
+    if has("tailscale"):
+        return 2, tailscale_label(run)
+    if has("warp"):
+        label = warp_label(run)
+        return (3, label) if label else None
+    if has("wireguard") or starts("wg"):
+        return 4, "WireGuard"
+    if has("zerotier") or starts("zt"):
+        return 4, "ZeroTier"
+    if has("netbird") or "wt0" in names:
+        return 4, "NetBird"
+    if has("vpn", "tun") or starts("tap", "ppp"):
+        return 5, "Another VPN"
+    return None
+
+
+def find_routes(adapters=None, run=cli_output):
+    """(label, IPv4 address) for each way found to reach this machine, in the order to try them.
+    Finding an address does not show that another device can reach it."""
+    if adapters is None:
+        import ifaddr
+        adapters = ifaddr.get_adapters()
+    adapters = list(adapters)
+    home = lan_addresses(adapters)
+    found = [(0, HOME_LABEL, address) for address in home]
+    for adapter in adapters:
+        usable = [ip for ip in adapter.ips if isinstance(ip.ip, str) and ip.ip not in home
+                  and any(ipaddress.ip_address(ip.ip) in network for network in VPN_NETWORKS)]
+        if not usable:
+            continue
+        names = {n.lower() for n in (adapter.name, adapter.nice_name, *(ip.nice_name for ip in usable))}
+        kind = other_route(names, run)
+        if kind:
+            found += [(kind[0], kind[1], ip.ip) for ip in usable]
+    routes = {}
+    for _, label, address in sorted(found, key=lambda route: route[0]):
+        routes.setdefault(address, label)
+    return [(label, address) for address, label in routes.items()]
+
+
 def parse_lan_address(text):
     return str(ipaddress.IPv4Address(text))
 
@@ -206,7 +303,7 @@ Then save it in a file named relay.env next to relay.py, as one line:
 A relay you start by hand does not read relay.env: give it the same token with --token."""
 
 
-def show_setup(token, addresses, port, out):
+def show_setup(token, routes, port, out):
     """Print the address lines to paste into an app. They hold the token, so they go
     only to a terminal window: never to a service log, a pipe or a file."""
     if not out.isatty():
@@ -214,11 +311,17 @@ def show_setup(token, addresses, port, out):
                          "Run it there yourself, without a pipe or a file.")
     if not token:
         raise SystemExit(NO_TOKEN)
-    if not addresses:
-        raise SystemExit("No home network address found. If you know this machine's address, "
+    if not routes:
+        raise SystemExit("No network address found. If you know this machine's address, "
                          "add --lan-address followed by that address.")
     print("Warning: these lines contain your secret token. Do not share or post them.", file=out)
-    for address in addresses:
+    print("Ways found to reach this computer. Whether your phone can use one depends on your network:",
+          file=out)
+    for number, (label, address) in enumerate(routes, 1):
+        print(f"  {number}. {address}  {label}", file=out)
+    print('Copy all the lines below into "Relay addresses". The apps try them from the top.\n', file=out)
+    # Nothing but address lines from here on, so the whole block can be pasted into an app.
+    for _, address in routes:
         print(f"ws://{address}:{port}/?token={quote(token, safe='')}", file=out)
 
 
@@ -743,15 +846,16 @@ async def main():
     ap.add_argument("--advertise", action="store_true",
                     help="announce the relay on the home network over mDNS (default: off)")
     ap.add_argument("--lan-address", action="append", type=parse_lan_address, metavar="IP",
-                    help="home network address for --advertise and --show-setup, instead of the ones "
-                         "found; repeat for several")
+                    help="address for --advertise (home network) and --show-setup, instead of the "
+                         "ones found; repeat for several")
     ap.add_argument("--show-setup", action="store_true",
                     help="print the addresses to paste into an app, secret token included, and exit")
     args = ap.parse_args()
     if args.show_setup:
         env_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "relay.env")
         show_setup(find_token(args.token, os.environ, env_path),
-                   args.lan_address or lan_addresses(), args.port, sys.stdout)
+                   [("Address you gave", a) for a in args.lan_address] if args.lan_address else find_routes(),
+                   args.port, sys.stdout)
         return
     if args.list:
         await list_devices()
