@@ -9,7 +9,7 @@ AudioBridge plays the sound of your phone or PC on AirPlay speakers. A relay is 
 ## Do you need one?
 
 - Windows app: no, as long as the PC is on the same network as the speakers. Choose "This PC" under "Send through" (see [the Windows guide](../windows/README.md)). You can stop reading here.
-- Android app: yes. At the moment the Android app only works through a relay.
+- Android app: no, if you choose "This phone (no relay)" and the phone is on the same Wi-Fi as the speakers. This mode is new and has never run on a phone, so treat it as untested. It cannot pair with a speaker that asks for a code (see the [README](../README.md)). Away from that Wi-Fi, you need a relay.
 
 A relay is also useful when you want several devices to take turns on the same speakers, or when your PC cannot reach the speakers itself.
 
@@ -96,6 +96,49 @@ Good to know:
 - If it finds no address, or not the one you need, name it yourself: `--show-setup --lan-address 192.168.1.50`. It finds only the usual home network addresses (IPv4, starting 10, 192.168, or 172.16 to 172.31) and skips connections that look like a VPN or a container.
 
 Your router may give the relay computer a new address after a while. If the app suddenly cannot reach it, run the command again. A fixed (reserved) address in your router's settings prevents this.
+
+If the relay computer has no screen, run the same command from another computer over SSH, with your own user name and address. The `-t` matters: without it the command refuses to print.
+
+```bash
+ssh -t USER@RELAY_ADDRESS "cd ~/audiobridge && .venv/bin/python relay.py --show-setup"
+```
+
+## Away from home: which address to use
+
+The token is the same everywhere. Only the address changes: it has to be an address of the relay computer that your phone or PC can reach from where it is right now. `--show-setup` prints only home network addresses, so for a VPN you swap the address in the line:
+
+```
+ws://ADDRESS:8765/?token=YOUR_TOKEN
+```
+
+| How you get home | Address to use | Where to find it |
+|---|---|---|
+| Tailscale or Headscale | The relay computer's tailnet address (starts with `100.`) or its tailnet name | `tailscale ip -4` on the relay computer |
+| WireGuard or another VPN | The home address if the VPN carries your home network, otherwise the relay computer's address inside the VPN | Your VPN settings |
+| Cloudflare WARP (Zero Trust) | The private address you added as a route (see below) | Cloudflare dashboard, **Networking** > **Routes** |
+
+Add the new line under your home line in "Relay addresses". The app tries them from the top.
+
+### Cloudflare WARP
+
+Turning WARP on does not by itself connect your phone to your home. The steps below set up a Cloudflare Tunnel private network. Menu names change, so check Cloudflare's guide, [Connect an IP/CIDR](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/private-net/cloudflared/connect-cidr/). These steps have not been tested with AudioBridge. Do them in this order:
+
+1. Choose the address. It helps to give the relay computer a second private address just for this. Your home line then keeps going straight over your Wi-Fi, and only the second address goes through Cloudflare.
+2. In Zero Trust, add Gateway network rules that allow your own user to reach that address on the relay port only, and block everything else to it. Network rules need the Gateway proxy to be on. Do this before the route exists, because a route alone opens every port on that address to your enrolled devices.
+3. Run a Cloudflare Tunnel (`cloudflared`) on a computer at home that can reach that address. Give it its own tunnel and service if the computer already runs another one. Add no public hostname.
+4. In **Networking** > **Routes**, create a Tunnel CIDR route for that one address (`/32`) through that tunnel.
+5. Make your WARP device profile send that address through WARP. By default WARP leaves private addresses (`10.`, `172.16.` to `172.31.`, `192.168.` and `100.64.` to `100.127.`) out. The setting is under **Zero Trust** > **Team & Resources** > **Devices** > **Device profiles**, then **Split Tunnels**. In Exclude mode, remove the range that holds your address and add back the rest of it. In Include mode, add the address.
+
+At home with the default settings, WARP leaves your home address alone, so your home line works with WARP on or off.
+
+### Check that the address works
+
+On the phone or PC, with the VPN in the state you want to test, open `http://ADDRESS:8765/devices` in a browser. Leave the token out.
+
+- It shows `bad token`: the relay can be reached. Use this address in the app, with the token.
+- It keeps loading or says the site cannot be reached: the problem is the network route or a firewall, not the token.
+
+To test the away address, turn Wi-Fi off and use mobile data.
 
 ## Firewall
 

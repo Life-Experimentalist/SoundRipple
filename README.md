@@ -14,12 +14,17 @@ Neither app needs a separate relay when it is on the same network as the speaker
 
 This phone mode is new and has only been compiled. It has never run on a phone, so treat it as untested. Its Python code was tried on a PC with the same pyatv version, without playing to a speaker. It runs the relay code inside the app with Python ([Chaquopy](https://chaquo.com/chaquopy/)) and an older pyatv (0.16.1) than the relay uses, and the relay inside it only listens to the phone itself. The phone has to be on the same Wi-Fi or Ethernet network as the speakers. A speaker that needs pairing, as some Apple TVs do, is listed but cannot be picked yet; HomePods need no pairing. The Speakers button shows whether Python and pyatv started, how many speakers were found, and any error. A new install with no relay address starts in this mode, and one with a saved relay stays on Relay. With it, a debug build of the APK is about 40 MB. No release build with it has been made, so this does not compare directly with the released 1.9, which is about 13 MB without it. The app now installs only on 64-bit ARM phones, whichever mode you use. Building it needs Python 3.13 on the build machine and a network connection.
 
+## Install the apps
+
+See [docs/INSTALL.md](docs/INSTALL.md) for installing, updating and what Windows or Android may warn about.
+
 ## Pieces
 
 - `relay/`: the relay (Python 3.11 or newer, uses pyatv).
 - `android/`: Android app (Android 10 or newer, 64-bit ARM). Captures other apps' audio with the system capture API and sends it through a relay or straight to the speakers.
 - `windows/`: Windows app, sends what the PC is playing, straight to the speakers or through a relay.
 - `deploy/install.sh`: installs the relay as a service on a Debian or Ubuntu machine.
+- `install.ps1` and `tools/make_release.py`: install and update the Windows app from a release.
 
 ## Run the relay
 

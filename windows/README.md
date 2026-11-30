@@ -24,6 +24,10 @@ The window is a local web page (the `ui` folder: HTML, CSS and JavaScript, no bu
 - `ui\`: `index.html`, `style.css`, `app.js`, and the generated `logo.svg` and `icon.ico`.
 - `make_icon.py`: makes those two from `..\logo.svg`.
 
+## Install
+
+To use the app without building anything, install it from a release: see [docs/INSTALL.md](../docs/INSTALL.md). That also covers automatic updates and Windows warnings. The sections below are for running it from the source.
+
 ## Run
 
 You need Python 3.12 or newer and [uv](https://docs.astral.sh/uv/).
