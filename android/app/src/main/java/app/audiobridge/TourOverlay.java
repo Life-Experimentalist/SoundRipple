@@ -59,8 +59,9 @@ final class TourOverlay extends FrameLayout {
                         "It sends this phone's sound to your AirPlay speakers, from the phone itself or "
                                 + "through the AudioBridge relay, a program on a computer. This short tour "
                                 + "shows what each part does."),
-                new Step(R.id.themeGroup, "Look",
-                        "Light, dark, or System to follow the phone's own setting."),
+                new Step(R.id.settingsButton, "Settings",
+                        "Light or dark, colours from your wallpaper where Android offers them, "
+                                + "this tour again, and the debug log."),
                 new Step(R.id.connectionCard, "Connection",
                         "This phone (no relay): the phone finds the speakers on your Wi-Fi and plays to "
                                 + "them itself. This way is new. Relay: a computer running the AudioBridge "
@@ -101,8 +102,8 @@ final class TourOverlay extends FrameLayout {
                                 + "screen-sharing question, every time. AudioBridge cannot change it."
                                 + otherApp + " While casting the button reads Stop. The line below it says "
                                 + "what is happening."),
-                new Step(R.id.tourButton, "That is all",
-                        "Take the tour brings this back at any time. While casting, the notification has "
+                new Step(0, "That is all",
+                        "Settings brings this tour back at any time. While casting, the notification has "
                                 + "a Stop button. If you add the AudioBridge tile to Quick Settings, it "
                                 + "stops a cast, or opens the app to start one."),
         };
@@ -221,7 +222,13 @@ final class TourOverlay extends FrameLayout {
         index = i;
         Step step = steps.get(i);
         title.setText(step.title);
-        text.setText(step.text);
+        boolean project = i == steps.size() - 1 && !MainActivity.REPO_URL.isEmpty();
+        text.setText(project ? step.text + "\n\nIf AudioBridge is useful to you, a star on GitHub helps "
+                + "others find it. The setup guide and the place to report problems are there too."
+                : step.text);
+        View link = findViewById(R.id.tourLink);
+        link.setVisibility(project ? VISIBLE : GONE);
+        link.setOnClickListener(v -> MainActivity.openRepo(getContext()));
         textScroll.scrollTo(0, 0);
         count.setText((i + 1) + " of " + steps.size());
         back.setVisibility(i == 0 ? INVISIBLE : VISIBLE);

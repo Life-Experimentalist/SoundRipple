@@ -6,5 +6,7 @@
         <item name="colorPrimaryContainer">#004F4F</item>
         <item name="colorOnPrimaryContainer">#9CF1F0</item>
         <item name="android:windowLightStatusBar">false</item>
+        <item name="colorSecondaryContainer">#324B4B</item>
+        <item name="colorOnSecondaryContainer">#CCE8E7</item>
     </style>
 </resources>

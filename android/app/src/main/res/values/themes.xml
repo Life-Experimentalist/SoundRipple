@@ -8,5 +8,7 @@
         <item name="colorPrimaryContainer">#9CF1F0</item>
         <item name="colorOnPrimaryContainer">#002020</item>
         <item name="android:windowLightStatusBar">true</item>
+        <item name="colorSecondaryContainer">#CCE8E7</item>
+        <item name="colorOnSecondaryContainer">#051F1F</item>
     </style>
 </resources>

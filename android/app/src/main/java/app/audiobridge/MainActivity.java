@@ -62,6 +62,10 @@ public class MainActivity extends AppCompatActivity {
     static final String START_ALIAS = "app.audiobridge.StartFromTile";
     /** Speaker name to model code, kept so the main screen can draw each chosen speaker. */
     private static final String PREF_MODELS = "target_models";
+    private static final String PREF_WALLPAPER = "wallpaper";
+    /** The public project page. Empty until there is one: the links to it stay hidden. */
+    static final String REPO_URL = "";
+    private androidx.appcompat.app.AlertDialog settings;
     private static final String PREF_TOUR_SEEN = "tour_seen";
     private static final String STATE_TOUR_STEP = "tour_step";
 
@@ -103,7 +107,9 @@ public class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle state) {
         prefs = getSharedPreferences(CaptureService.PREFS, MODE_PRIVATE);
         // Colours follow the wallpaper on Android 12 and newer, the seed colours before that.
-        DynamicColors.applyToActivityIfAvailable(this);
+        if (prefs.getBoolean(PREF_WALLPAPER, true)) {
+            DynamicColors.applyToActivityIfAvailable(this);
+        }
         AppCompatDelegate.setDefaultNightMode(nightMode(prefs.getInt("theme", 0)));
         super.onCreate(state);
         setContentView(R.layout.activity_main);
@@ -140,19 +146,6 @@ public class MainActivity extends AppCompatActivity {
             advancedToggle.setText(show ? "Advanced: Cloudflare Access  ▴" : "Advanced: Cloudflare Access  ▾");
         });
 
-        MaterialButtonToggleGroup themeGroup = findViewById(R.id.themeGroup);
-        int[] ids = {R.id.themeSystem, R.id.themeLight, R.id.themeDark};
-        themeGroup.check(ids[prefs.getInt("theme", 0)]);
-        themeGroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
-            if (!isChecked) {
-                return;
-            }
-            int choice = checkedId == R.id.themeLight ? 1 : checkedId == R.id.themeDark ? 2 : 0;
-            if (choice != prefs.getInt("theme", 0)) {
-                prefs.edit().putInt("theme", choice).apply();
-                AppCompatDelegate.setDefaultNightMode(nightMode(choice));
-            }
-        });
 
         appHelp = findViewById(R.id.appHelp);
         findViewById(R.id.appButton).setOnClickListener(v -> pickApp());
@@ -217,8 +210,7 @@ public class MainActivity extends AppCompatActivity {
         startButton.setOnClickListener(v -> onButton());
         statusView = findViewById(R.id.statusView);
 
-        findViewById(R.id.tourButton).setOnClickListener(v -> startTour(0));
-        findViewById(R.id.debugButton).setOnClickListener(v -> shareDebugLog());
+        findViewById(R.id.settingsButton).setOnClickListener(v -> showSettings());
 
         // On first start, unless the tile asked for a cast. After a recreation, only if it was open.
         if (state != null) {
@@ -297,7 +289,68 @@ public class MainActivity extends AppCompatActivity {
         if (picker != null) {
             picker.dismiss();
         }
+        if (settings != null) {
+            settings.dismiss();
+        }
         super.onDestroy();
+    }
+
+    /** Appearance, the tour and the debug log. */
+    private void showSettings() {
+        if (settings != null && settings.isShowing()) {
+            return;
+        }
+        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this);
+        View view = android.view.LayoutInflater.from(builder.getContext())
+                .inflate(R.layout.dialog_settings, null);
+        settings = builder.setTitle("Settings").setView(view).setPositiveButton("Close", null).create();
+
+        MaterialButtonToggleGroup themeGroup = view.findViewById(R.id.themeGroup);
+        int[] ids = {R.id.themeSystem, R.id.themeLight, R.id.themeDark};
+        themeGroup.check(ids[prefs.getInt("theme", 0)]);
+        themeGroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
+            if (!isChecked) {
+                return;
+            }
+            int choice = checkedId == R.id.themeLight ? 1 : checkedId == R.id.themeDark ? 2 : 0;
+            if (choice != prefs.getInt("theme", 0)) {
+                prefs.edit().putInt("theme", choice).apply();
+                // The screen is built again for the new theme, so the dialog closes first.
+                settings.dismiss();
+                AppCompatDelegate.setDefaultNightMode(nightMode(choice));
+            }
+        });
+
+        MaterialSwitch wallpaper = view.findViewById(R.id.wallpaperSwitch);
+        wallpaper.setVisibility(DynamicColors.isDynamicColorAvailable() ? View.VISIBLE : View.GONE);
+        wallpaper.setChecked(prefs.getBoolean(PREF_WALLPAPER, true));
+        wallpaper.setOnCheckedChangeListener((button, on) -> {
+            prefs.edit().putBoolean(PREF_WALLPAPER, on).apply();
+            settings.dismiss();
+            recreate();
+        });
+
+        view.findViewById(R.id.tourButton).setOnClickListener(v -> {
+            settings.dismiss();
+            startTour(0);
+        });
+        view.findViewById(R.id.debugButton).setOnClickListener(v -> {
+            settings.dismiss();
+            shareDebugLog();
+        });
+        View repo = view.findViewById(R.id.repoButton);
+        repo.setVisibility(REPO_URL.isEmpty() ? View.GONE : View.VISIBLE);
+        repo.setOnClickListener(v -> openRepo(this));
+        settings.show();
+    }
+
+    static void openRepo(android.content.Context context) {
+        try {
+            context.startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
+                    android.net.Uri.parse(REPO_URL)));
+        } catch (android.content.ActivityNotFoundException e) {
+            android.widget.Toast.makeText(context, REPO_URL, android.widget.Toast.LENGTH_LONG).show();
+        }
     }
 
     /** Shows what belongs to the chosen connection. A running cast keeps the one it started with. */
@@ -592,7 +645,7 @@ public class MainActivity extends AppCompatActivity {
                     + "to the same network as the speakers, then try again.", retry);
             return;
         }
-        dialog.showLoading("Starting the engine on this phone. The first start can take a while.");
+        dialog.showLoading("Looking for speakers. The first start can take a while.");
         DirectEngine.start(this, (address, evidence) -> {
             if (!dialog.isShowing()) {
                 return;
@@ -601,7 +654,7 @@ public class MainActivity extends AppCompatActivity {
                 dialog.showMessage(evidence, retry);
                 return;
             }
-            dialog.showLoading(evidence + " Looking for speakers. This can take a while.");
+            dialog.showLoading("Looking for speakers. This can take a while.");
             askOwnEngine(dialog, rows, address, evidence);
         });
     }
@@ -703,7 +756,7 @@ public class MainActivity extends AppCompatActivity {
         rows.clear();
         rows.addAll(found);
         dialog.showRows(evidence != null
-                ? evidence + " Found " + count + (count == 1 ? " speaker" : " speakers")
+                ? "Found " + count + (count == 1 ? " speaker" : " speakers")
                         + ". This phone plays to them itself over AirPlay. Tick any number."
                 : "Found by the relay at " + relay + ". This phone sends sound to the relay, "
                         + "and the relay plays it on these over AirPlay. Tick any number.", rows, true, null);

@@ -58,6 +58,14 @@
                 android:textColor="?attr/colorOnSurfaceVariant" />
         </ScrollView>
 
+        <Button
+            android:id="@+id/tourLink"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Open on GitHub"
+            android:visibility="gone" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
