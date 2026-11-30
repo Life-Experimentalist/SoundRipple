@@ -218,6 +218,7 @@ public class MainActivity extends AppCompatActivity {
         statusView = findViewById(R.id.statusView);
 
         findViewById(R.id.tourButton).setOnClickListener(v -> startTour(0));
+        findViewById(R.id.debugButton).setOnClickListener(v -> shareDebugLog());
 
         // On first start, unless the tile asked for a cast. After a recreation, only if it was open.
         if (state != null) {
@@ -234,6 +235,24 @@ public class MainActivity extends AppCompatActivity {
         if (state == null) {
             startFromTile(getIntent());
         }
+    }
+
+    /** Opens the share sheet with the debug report, so it reaches whoever is helping without a cable. */
+    private void shareDebugLog() {
+        // Building it reads the log, which is too slow for the main thread.
+        new Thread(() -> {
+            String report = DebugReport.build(getApplicationContext());
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                Intent send = new Intent(Intent.ACTION_SEND)
+                        .setType("text/plain")
+                        .putExtra(Intent.EXTRA_SUBJECT, "AudioBridge debug log")
+                        .putExtra(Intent.EXTRA_TEXT, report);
+                startActivity(Intent.createChooser(send, "Share debug log"));
+            });
+        }, "debug-report").start();
     }
 
     private void startTour(int step) {

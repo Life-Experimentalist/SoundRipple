@@ -411,6 +411,7 @@ public class CaptureService extends Service {
     }
 
     private void open(String url, final String where) {
+        Log.i(TAG, "Connecting to " + where);
         showStatus("Connecting to " + where);
         publish();
         // OkHttp reads ws:// and wss:// as http:// and https://; the chosen speakers go in
@@ -612,7 +613,10 @@ public class CaptureService extends Service {
     private static String hostOf(String url) {
         try {
             java.net.URI u = java.net.URI.create(url);
-            String h = u.getHost() == null ? url : u.getHost();
+            if (u.getHost() == null) {
+                return "relay";   // never the whole line, which holds the token
+            }
+            String h = u.getHost();
             return u.getPort() > 0 ? h + ":" + u.getPort() : h;
         } catch (Exception e) {
             return "relay";
@@ -973,6 +977,7 @@ public class CaptureService extends Service {
         prefs().edit().putBoolean(PREF_CASTING, false)
                 .putString(PREF_STOP_REASON, finalStatus)
                 .putLong(PREF_STOP_TIME, System.currentTimeMillis()).apply();
+        Log.i(TAG, "Stopped: " + finalStatus);
         status = finalStatus;
         CastTile.refresh();
     }

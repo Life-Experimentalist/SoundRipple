@@ -19,6 +19,10 @@ import pyatv.const
 import live_pcm
 import relay
 
+# Chaquopy sends stderr to the Android log, where "Share debug log" reads it. Without
+# this only warnings get there. Stay at INFO: websockets logs request lines, token
+# included, at DEBUG.
+logging.basicConfig(level=logging.INFO, format="%(name)s %(levelname)s: %(message)s")
 log = logging.getLogger("relay")
 
 LATENCY_MS = 200    # relay.py's default
