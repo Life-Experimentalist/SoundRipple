@@ -952,7 +952,7 @@ def test_find_routes():
                    ("This computer's own hotspot or Wi-Fi Direct", "192.168.137.1"),
                    ("Tailscale", "100.101.102.103"), ("Cloudflare WARP (Zero Trust)", "100.96.0.9"),
                    ("WireGuard", "10.200.0.2"), ("ZeroTier", "10.147.0.3"), ("Another VPN", "10.8.0.4")], got
-    # The consumer 1.1.1.1 app, or no warp-cli at all, gives no WARP line.
+    # A client signed in to no team, or no warp-cli at all, gives no WARP line.
     for account in ("Account type: Free\n", "Account type: Unlimited\n", ""):
         got = r.find_routes(adapters, run(hosted, account))
         assert "100.96.0.9" not in [a for _, a in got] and len(got) == 6, got

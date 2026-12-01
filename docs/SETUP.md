@@ -98,7 +98,7 @@ Good to know:
 - The token lives in the file `relay.env` next to `relay.py`, which after installing is `soundripple/relay.env` in your home folder. It holds one line, `SOUNDRIPPLE_TOKEN=...`. Keep it private. `--show-setup` uses a token given with `--token` first, then the `SOUNDRIPPLE_TOKEN` environment setting, then this file.
 - The command only writes to a terminal window. It refuses to write into a file, another program or a service log.
 - It looks for IPv4 addresses on your home network (including a phone hotspot the relay computer has joined), on the computer's own hotspot, and on Tailscale, Headscale, Cloudflare WARP, WireGuard, ZeroTier, NetBird and other VPN connections. Connections used only by containers and virtual machines are left out. VPNs are recognised by the name of the connection, so one with an unusual name can be missed or get the wrong label.
-- WARP is listed only when it is signed in to a Zero Trust organisation. The ordinary 1.1.1.1 app cannot lead back to your computer. To tell Tailscale from Headscale, and Zero Trust from 1.1.1.1, it asks the `tailscale` and `warp-cli` commands on that computer.
+- WARP is listed only when it is signed in to a Zero Trust organisation. The standard Cloudflare client, signed in to no team, cannot lead back to your computer. To tell Tailscale from Headscale, and a team sign-in from none, it asks the `tailscale` and `warp-cli` commands on that computer.
 - A listed address has only been found on the relay computer. That does not show your phone can reach it: see [Check that the address works](#check-that-the-address-works).
 - If it finds no address, or not the one you need, name it yourself: `--show-setup --lan-address 192.168.1.50`.
 

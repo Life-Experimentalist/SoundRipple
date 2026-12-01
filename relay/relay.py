@@ -196,7 +196,7 @@ def tailscale_label(run):
 
 
 def warp_label(run):
-    """None for the consumer 1.1.1.1 app, which cannot lead back to this computer."""
+    """None for the standard Cloudflare client signed in to no team, which cannot lead back to this computer."""
     # The rest of this output identifies the account, so only this one line is looked at.
     if re.search(r"^\s*Account type:\s*Team\s*$", run("warp-cli", "registration", "show"), re.MULTILINE):
         return "Cloudflare WARP (Zero Trust)"
