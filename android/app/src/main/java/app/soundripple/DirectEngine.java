@@ -10,6 +10,7 @@ import com.chaquo.python.PyObject;
 import com.chaquo.python.Python;
 import com.chaquo.python.android.AndroidPlatform;
 
+import java.io.File;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -96,7 +97,7 @@ final class DirectEngine {
                 String pyatv = loaded.callAttr("pyatv_version").toString();
                 module = loaded;
                 failed = "Python started and pyatv " + pyatv + " loaded, but the engine did not start";
-                address = loaded.callAttr("start").toString();
+                address = loaded.callAttr("start", pairingsFile(app).getPath()).toString();
                 evidence = "Python started, pyatv " + pyatv + " loaded.";
             } catch (Throwable e) {
                 // Errors too: a missing native library is one.
@@ -106,6 +107,54 @@ final class DirectEngine {
             final String result = address;
             final String shown = evidence;
             main.post(() -> listener.started(result, shown));
+        });
+    }
+
+    /**
+     * Where pairings with speakers that ask for a code are kept. Android does not back up this
+     * folder or move it to a new phone, and no other app can read it.
+     */
+    private static File pairingsFile(Context app) {
+        return new File(app.getNoBackupFilesDir(), "airplay_pairings.json");
+    }
+
+    /** Called on the main thread. problem is empty when the step worked, else a sentence to show. */
+    interface Step {
+        void done(String problem);
+    }
+
+    /** Makes the speaker with this id show its code. */
+    static void beginPairing(String id, Step step) {
+        pairing(step, () -> module.callAttr("begin_pairing", id));
+    }
+
+    /** Sends the code the speaker shows. The code is never logged or kept. */
+    static void finishPairing(String code, Step step) {
+        pairing(step, () -> module.callAttr("finish_pairing", code));
+    }
+
+    /** Takes the code off the speaker's screen. Safe to call when nothing is open. */
+    static void cancelPairing() {
+        pairing(problem -> { }, () -> module.callAttr("cancel_pairing"));
+    }
+
+    /** Removes the saved pairing, so the speaker needs a new code the next time. */
+    static void forgetPairing(String id, Step step) {
+        pairing(step, () -> module.callAttr("forget_pairing", id));
+    }
+
+    private static void pairing(Step step, java.util.function.Supplier<PyObject> call) {
+        worker.execute(() -> {
+            String problem;
+            try {
+                problem = module == null ? "The speaker engine is not running." : hideToken(call.get().toString());
+            } catch (Throwable e) {
+                // The type only: nothing that could repeat what was typed.
+                problem = "Pairing failed (" + e.getClass().getSimpleName() + "). Try again.";
+                Log.w(TAG, problem);
+            }
+            final String shown = problem;
+            main.post(() -> step.done(shown));
         });
     }
 

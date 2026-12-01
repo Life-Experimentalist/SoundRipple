@@ -56,6 +56,10 @@ final class PickerDialog {
         boolean checked;
         /** Listed, but a tap does not tick it. */
         boolean locked;
+        /** When set, a tap runs this instead of ticking the row (the row then has no tick mark). */
+        Runnable onTap;
+        /** When set, a long press runs this. */
+        Runnable onHold;
         Drawable icon;
         /** Draws the picture grey and pale, for something that is not there right now. */
         boolean faded;
@@ -131,12 +135,21 @@ final class PickerDialog {
             if (row.locked) {
                 return;
             }
-            if (many) {
+            if (row.onTap != null) {
+                row.onTap.run();
+            } else if (many) {
                 row.checked = !row.checked;
                 adapter.notifyDataSetChanged();
             } else {
                 chosen.accept(row);
             }
+        });
+        list.setOnItemLongClickListener((parent, view, position, id) -> {
+            Runnable hold = rows.get(position).onHold;
+            if (hold != null) {
+                hold.run();
+            }
+            return hold != null;
         });
         setSaveEnabled(true);
     }
@@ -211,17 +224,20 @@ final class PickerDialog {
             text(view, R.id.rowDetail, row.detail);
             text(view, R.id.rowAddress, row.address);
             chips(view.findViewById(R.id.rowChips), row);
-            ((CompoundButton) view.findViewById(R.id.rowMark)).setChecked(row.checked);
+            CompoundButton mark = view.findViewById(R.id.rowMark);
+            mark.setChecked(row.checked);
+            mark.setVisibility(row.onTap != null ? View.INVISIBLE : View.VISIBLE);
             // The mark is only a picture, so screen readers get the state from the row.
             ViewCompat.setAccessibilityDelegate(view, new AccessibilityDelegateCompat() {
                 @Override
                 public void onInitializeAccessibilityNodeInfo(@NonNull View host,
                                                               @NonNull AccessibilityNodeInfoCompat info) {
                     super.onInitializeAccessibilityNodeInfo(host, info);
-                    info.setCheckable(true);
+                    info.setCheckable(row.onTap == null);
                     info.setChecked(row.checked);
                     info.setEnabled(!row.locked);
-                    info.setClassName((many ? android.widget.CheckBox.class
+                    info.setClassName((row.onTap != null ? android.widget.Button.class
+                            : many ? android.widget.CheckBox.class
                             : android.widget.RadioButton.class).getName());
                 }
             });

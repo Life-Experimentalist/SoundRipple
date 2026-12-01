@@ -76,8 +76,8 @@ final class TourOverlay extends FrameLayout {
                 new Step(R.id.speakerCard, "Where it plays", direct
                         ? "Choose speakers looks for the AirPlay speakers on your Wi-Fi and shows each one "
                                 + "with a picture of the device. Tick one or several, then Save. Several "
-                                + "speakers may drift slightly apart. A speaker that needs pairing cannot be "
-                                + "used this way yet."
+                                + "speakers may drift slightly apart. A speaker that asks for a code, such as "
+                                + "an Apple TV, is paired by tapping it in the list."
                         : "Choose speakers asks the relay which AirPlay speakers it can find and shows each "
                                 + "one with a picture of the device. Tick one or several, then Save. Relay "
                                 + "default goes back to the speakers the relay was started with. Several "

@@ -77,6 +77,8 @@ public class MainActivity extends AppCompatActivity {
     private MaterialSwitch muteSwitch, mobileSwitch;
     private Button networkButton;
     private PickerDialog picker;
+    private boolean started;  // on screen, between onStart and onStop
+    private boolean warm;     // holding the engine for the speaker list, see keepEngineWarm()
     private TourOverlay tour;
     /** The step the tour is about to open at, or -1. */
     private int tourPending = -1;
@@ -163,6 +165,7 @@ public class MainActivity extends AppCompatActivity {
                 problem = "";
                 showConnection();
                 showChosenSpeakers();
+                keepEngineWarm();
             }
         });
 
@@ -362,8 +365,8 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.mobileCard).setVisibility(forRelay);
         ((TextView) findViewById(R.id.connectionHelp)).setText(direct
                 ? "This phone finds the AirPlay speakers on your Wi-Fi and plays to them itself, so "
-                        + "nothing else is needed. New and experimental. Speakers that need pairing, such "
-                        + "as an Apple TV that asks for a code, cannot be used in this mode yet."
+                        + "nothing else is needed. New and experimental. A speaker that asks for a code, "
+                        + "such as an Apple TV, can be paired from the speaker list."
                 : "A relay on a computer on the speakers' network does the AirPlay part. Enter its "
                         + "address below.");
     }
@@ -452,6 +455,40 @@ public class MainActivity extends AppCompatActivity {
 
     private int dp(int v) {
         return (int) (v * getResources().getDisplayMetrics().density);
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        started = true;
+        keepEngineWarm();
+    }
+
+    @Override
+    protected void onStop() {
+        started = false;
+        keepEngineWarm();
+        super.onStop();
+    }
+
+    /**
+     * In "This phone (no relay)" the engine runs while the app is on screen, so the speaker
+     * list does not wait for Python and a first search every time it opens. It stops when the
+     * app leaves the screen, unless a cast needs it.
+     */
+    private void keepEngineWarm() {
+        boolean want = started && CaptureService.isDirect(prefs)
+                && NetworkCheck.checkDirect(this) == NetPolicy.Verdict.ALLOWED;
+        if (want == warm) {
+            return;
+        }
+        warm = want;
+        if (want) {
+            DirectEngine.hold(this);
+            DirectEngine.start(this, (address, evidence) -> { });  // a failure is shown when the list is opened
+        } else {
+            DirectEngine.release();
+        }
     }
 
     @Override
@@ -628,7 +665,7 @@ public class MainActivity extends AppCompatActivity {
             final String err = error;
             handler.post(() -> {
                 if (dialog.isShowing()) {
-                    showSpeakers(dialog, rows, result, relay, null, err);
+                    showSpeakers(dialog, rows, result, relay, false, err);
                 }
             });
         }, "soundripple-speakers").start();
@@ -655,12 +692,11 @@ public class MainActivity extends AppCompatActivity {
                 return;
             }
             dialog.showLoading("Looking for speakers. This can take a while.");
-            askOwnEngine(dialog, rows, address, evidence);
+            askOwnEngine(dialog, rows, address);
         });
     }
 
-    private void askOwnEngine(PickerDialog dialog, List<PickerDialog.Row> rows, String address,
-                              String evidence) {
+    private void askOwnEngine(PickerDialog dialog, List<PickerDialog.Row> rows, String address) {
         new Thread(() -> {
             String body = null;
             String error = "";
@@ -684,39 +720,47 @@ public class MainActivity extends AppCompatActivity {
                 error = "Could not ask the engine (" + e.getClass().getSimpleName() + ").";
             }
             final String result = body;
-            final String err = evidence + " " + error;
+            final String err = error;
             handler.post(() -> {
                 if (dialog.isShowing()) {
-                    showSpeakers(dialog, rows, result, "", evidence, err);
+                    showSpeakers(dialog, rows, result, "", true, err);
                 }
             });
         }, "soundripple-speakers").start();
     }
 
-    /** evidence is set when this phone's engine answered, and null when a relay did. */
+    /** own is true when this phone's engine answered, and false when a relay did. */
     private void showSpeakers(PickerDialog dialog, List<PickerDialog.Row> rows, String json, String relay,
-                              String evidence, String error) {
+                              boolean own, String error) {
         Runnable retry = () -> loadSpeakers(dialog, rows);
         if (json == null) {
             dialog.showMessage(error, retry);
             return;
         }
+        // Listing again after a pairing keeps what is ticked in this dialog, not only what was saved.
         List<String> saved = savedTargets();
+        if (!rows.isEmpty()) {
+            saved = new ArrayList<>();
+            for (PickerDialog.Row row : rows) {
+                if (row.checked) {
+                    saved.add(row.key);
+                }
+            }
+        }
         List<PickerDialog.Row> found = new ArrayList<>();
         try {
             JSONArray arr = new JSONArray(json);
             for (int i = 0; i < arr.length(); i++) {
-                found.add(speakerRow(arr.getJSONObject(i), saved));
+                found.add(speakerRow(arr.getJSONObject(i), saved, dialog, rows));
             }
         } catch (Exception e) {
-            dialog.showMessage(evidence != null ? evidence + " The speaker list could not be read."
+            dialog.showMessage(own ? "The speaker list could not be read."
                     : "The speaker list from the relay at " + relay + " could not be read.", retry);
             return;
         }
         if (found.isEmpty()) {
-            dialog.showMessage((evidence != null
-                    ? evidence + " Found 0 speakers. Check that the phone is on the same Wi-Fi as the "
-                            + "speakers. "
+            dialog.showMessage((own
+                    ? "Found 0 speakers. Check that the phone is on the same Wi-Fi as the speakers. "
                     : "The relay at " + relay + " sees no AirPlay speakers right now. ")
                     + "Discovery can miss a speaker for a moment, so trying again may help.", retry);
             return;
@@ -755,15 +799,17 @@ public class MainActivity extends AppCompatActivity {
         }
         rows.clear();
         rows.addAll(found);
-        dialog.showRows(evidence != null
+        dialog.showRows(own
                 ? "Found " + count + (count == 1 ? " speaker" : " speakers")
-                        + ". This phone plays to them itself over AirPlay. Tick any number."
+                        + ". This phone plays to them itself over AirPlay. Tick any number. Tap a speaker "
+                        + "that needs pairing to pair it. Press and hold a paired one to forget the pairing."
                 : "Found by the relay at " + relay + ". This phone sends sound to the relay, "
                         + "and the relay plays it on these over AirPlay. Tick any number.", rows, true, null);
     }
 
     /** Everything beyond the name is optional: older relays send less. */
-    private PickerDialog.Row speakerRow(JSONObject o, List<String> saved) throws JSONException {
+    private PickerDialog.Row speakerRow(JSONObject o, List<String> saved, PickerDialog dialog,
+                                        List<PickerDialog.Row> rows) throws JSONException {
         boolean direct = CaptureService.isDirect(prefs);
         String name = o.getString("name");
         PickerDialog.Row row = new PickerDialog.Row(name, name);
@@ -786,9 +832,18 @@ public class MainActivity extends AppCompatActivity {
         }
         switch (o.optString("pairing", "")) {
             case "needed":
-                if (direct) {
-                    // The engine does not pair, so it could not play there.
-                    row.status("Needs pairing, not available in this mode yet", PickerDialog.Tone.WARN);
+                if (direct && !o.optString("id", "").isEmpty()) {
+                    // It cannot play until paired, so a tap pairs instead of ticking.
+                    row.status("Needs pairing. Tap to pair", PickerDialog.Tone.WARN);
+                    row.checked = false;
+                    row.faded = true;
+                    String id = o.getString("id");
+                    row.onTap = () -> new PairingDialog(this, id, name, () -> {
+                        row.checked = true;  // paired to be played on
+                        loadSpeakers(dialog, rows);
+                    }).show();
+                } else if (direct) {
+                    row.status("Needs pairing, which this phone cannot do for it", PickerDialog.Tone.WARN);
                     row.checked = false;
                     row.locked = true;
                     row.faded = true;
@@ -797,7 +852,13 @@ public class MainActivity extends AppCompatActivity {
                 }
                 break;
             case "paired":
-                row.status("Paired with the relay", PickerDialog.Tone.OK);
+                if (direct && !o.optString("id", "").isEmpty()) {
+                    row.status("Paired with this phone", PickerDialog.Tone.OK);
+                    String id = o.getString("id");
+                    row.onHold = () -> forgetPairing(id, name, row, dialog, rows);
+                } else {
+                    row.status("Paired with the relay", PickerDialog.Tone.OK);
+                }
                 break;
             case "unsupported":
                 row.status("Pairing unsupported or off, may not play", PickerDialog.Tone.WARN);
@@ -809,6 +870,24 @@ public class MainActivity extends AppCompatActivity {
                 break;
         }
         return row;
+    }
+
+    /** Asks first: a forgotten pairing needs a new code from the speaker's screen. */
+    private void forgetPairing(String id, String name, PickerDialog.Row row, PickerDialog dialog,
+                               List<PickerDialog.Row> rows) {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Forget the pairing with " + name + "?")
+                .setMessage("This phone will not be able to play on it until you pair again with a new code.")
+                .setPositiveButton("Forget", (d, w) -> DirectEngine.forgetPairing(id, problem -> {
+                    if (!problem.isEmpty()) {
+                        android.widget.Toast.makeText(this, problem, android.widget.Toast.LENGTH_LONG).show();
+                    } else if (dialog.isShowing()) {
+                        row.checked = false;
+                        loadSpeakers(dialog, rows);
+                    }
+                }))
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     private void pickApp() {
