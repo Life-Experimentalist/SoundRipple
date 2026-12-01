@@ -42,6 +42,14 @@ relay is playing on it).
 --advertise announces the relay on the home network over mDNS as
 _soundripple._tcp.local. (off unless given; the record never holds the token).
 
+The token must be at least 16 characters. A source address that sends 10 wrong
+tokens within a minute is refused (HTTP 429, or a closed WebSocket) for five
+minutes, even with the right token. Behind a reverse proxy on this machine, the
+address comes from the CF-Connecting-IP or X-Forwarded-For header it sets.
+
+--tls-cert and --tls-key (or SOUNDRIPPLE_TLS_CERT and SOUNDRIPPLE_TLS_KEY) serve
+the same port over TLS, so clients use wss://. Without them it is plain ws://.
+
 Run:  python relay.py --target "Entertainment Room" --token SECRET
       python relay.py --list
       python relay.py --show-setup     # the addresses to paste into an app
@@ -56,6 +64,7 @@ import logging
 import os
 import re
 import secrets
+import ssl
 import subprocess
 import sys
 import time
@@ -312,8 +321,93 @@ Then save it in a file named relay.env next to relay.py, as one line:
     SOUNDRIPPLE_TOKEN=the-text-you-got
 A relay you start by hand does not read relay.env: give it the same token with --token."""
 
+MIN_TOKEN_LENGTH = 16
 
-def show_setup(token, routes, port, out):
+
+def token_problem(token):
+    """Why this token cannot be used, or "" if it can. Never repeats the token."""
+    if len(token) < MIN_TOKEN_LENGTH:
+        return (f"The token is too short: it needs at least {MIN_TOKEN_LENGTH} characters, "
+                "so it cannot be guessed. Make one with:\n"
+                '    python3 -c "import secrets; print(secrets.token_urlsafe(32))"')
+    return ""
+
+
+def make_ssl_context(cert, key):
+    """A server TLS context from a certificate chain file and its private key file."""
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.load_cert_chain(cert, key)
+    return context
+
+
+def source_address(peer, headers):
+    """Who a request is from, as a string. A direct peer is taken as it is (an IPv6 one as
+    its /64, since one machine holds a whole range). A proxy on this machine connects from
+    loopback, so the address it passes on is used instead."""
+    try:
+        ip = ipaddress.ip_address(str(peer[0]).split("%")[0])
+    except (TypeError, IndexError, ValueError):
+        return "unknown"
+    if ip.is_loopback:
+        passed = headers.get("CF-Connecting-IP") or (headers.get("X-Forwarded-For") or "").split(",")[0]
+        try:
+            ip = ipaddress.ip_address(passed.strip())
+        except ValueError:
+            pass
+    if ip.version == 6:
+        return str(ipaddress.ip_network(f"{ip}/64", strict=False))
+    return str(ip)
+
+
+class BadTokens:
+    """Wrong tokens per source address, in memory only. An address that sends LIMIT of them
+    within WINDOW_S seconds is refused for COOLDOWN_S seconds, even with the right token,
+    so the token cannot be guessed quickly."""
+    LIMIT = 10
+    WINDOW_S = 60
+    COOLDOWN_S = 300
+    MAX_ADDRESSES = 1000
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.misses = {}  # address -> times of its recent wrong tokens
+        self.until = {}   # address -> clock time its refusal ends
+
+    def refused(self, address):
+        end = self.until.get(address)
+        if end is None:
+            return False
+        if self.clock() >= end:
+            del self.until[address]
+            self.misses.pop(address, None)
+            return False
+        return True
+
+    def miss(self, address):
+        """Note a wrong token from this address."""
+        now = self.clock()
+        recent = [t for t in self.misses.get(address, []) if now - t < self.WINDOW_S]
+        recent.append(now)
+        self.misses[address] = recent
+        self._forget_old(now)
+        if len(recent) >= self.LIMIT and address not in self.until:
+            self.until[address] = now + self.COOLDOWN_S
+            log.warning("Refusing %s for %d s after %d wrong tokens", address, self.COOLDOWN_S, len(recent))
+
+    def _forget_old(self, now):
+        for address in [a for a, end in self.until.items() if end <= now]:
+            del self.until[address]
+            self.misses.pop(address, None)
+        if len(self.misses) > self.MAX_ADDRESSES:
+            for address in [a for a, times in self.misses.items()
+                            if a not in self.until and now - times[-1] >= self.WINDOW_S]:
+                del self.misses[address]
+        while len(self.misses) > self.MAX_ADDRESSES:  # still too many: the oldest go first
+            self.misses.pop(next(iter(self.misses)))
+
+
+def show_setup(token, routes, port, out, secure=False):
     """Print the address lines to paste into an app. They hold the token, so they go
     only to a terminal window: never to a service log, a pipe or a file."""
     if not out.isatty():
@@ -332,7 +426,7 @@ def show_setup(token, routes, port, out):
     print('Copy all the lines below into "Relay addresses". The apps try them from the top.\n', file=out)
     # Nothing but address lines from here on, so the whole block can be pasted into an app.
     for _, address in routes:
-        print(f"ws://{address}:{port}/?token={quote(token, safe='')}", file=out)
+        print(f"{'wss' if secure else 'ws'}://{address}:{port}/?token={quote(token, safe='')}", file=out)
 
 
 class Client:
@@ -372,8 +466,18 @@ class Relay:
     # Stays well under KEEP_S, so one missed scan after a long cast drops nobody.
     STREAMING_REFRESH_S = 300
     RESCANS = 4            # scans tried before a requested speaker counts as not found
+    # The zeroconf service types a browser listens to for AirPlay (pyatv reads what it heard).
+    BROWSE_TYPES = ("_raop._tcp.local.", "_airplay._tcp.local.", "_device-info._tcp.local.")
+    BROWSE_WARM_S = 1.5    # a new browser listens this long before the first scan reads it
+    BROWSE_SCAN_S = 2      # longest a scan from the browser waits for a speaker that is slow to answer
 
-    def __init__(self, default_targets, token, volume=None, credentials=None, udp_ports=None):
+    def __init__(self, default_targets, token, volume=None, credentials=None, udp_ports=None, browse=False):
+        # With browse, a zeroconf browser stays open between scans, so a scan reads what it
+        # has already heard instead of listening for five seconds every time.
+        self.browse = browse
+        self.aiozc = None
+        self.browser = None
+        self.bad_tokens = BadTokens()
         self.volume = volume
         # Unused (control, timing) UDP port pairs. None leaves pyatv to pick random ports.
         self.free_ports = None if udp_ports is None else {
@@ -398,7 +502,9 @@ class Relay:
             if not force and self.devices and time.monotonic() - self.scanned_at < self.SCAN_MAX_AGE:
                 return self.devices
             loop = asyncio.get_running_loop()
-            found = _speakers(await pyatv.scan(loop, timeout=5))
+            found = await self._browse_scan(loop) if self.browse else []
+            if not found:  # no browser, or it heard nothing: ask the whole network
+                found = _speakers(await pyatv.scan(loop, timeout=5))
             asked = await self._ask_missed(loop, found)
             found += asked
             now = time.monotonic()
@@ -414,6 +520,39 @@ class Relay:
             log.info("Found %d AirPlay receivers (%d by asking directly): %s", len(found), len(asked),
                      ", ".join(d.name for d in found))
             return self.devices
+
+    async def _browse_scan(self, loop):
+        """Speakers the open browser has heard. Starts the browser on first use. Any failure
+        turns the browser off for good, and the plain scan takes over."""
+        try:
+            if self.aiozc is None:
+                from zeroconf import IPVersion
+                from zeroconf.asyncio import AsyncServiceBrowser, AsyncZeroconf
+
+                self.aiozc = AsyncZeroconf(ip_version=IPVersion.V4Only)
+                self.browser = AsyncServiceBrowser(self.aiozc.zeroconf, list(self.BROWSE_TYPES))
+                await asyncio.sleep(self.BROWSE_WARM_S)
+            return _speakers(await pyatv.scan(loop, timeout=self.BROWSE_SCAN_S,
+                                              protocol={Protocol.RAOP, Protocol.AirPlay}, aiozc=self.aiozc))
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("The open speaker browser failed, using plain scans instead")
+            self.browse = False
+            await self.close()
+            return []
+
+    async def close(self):
+        """Stop the speaker browser, if one is open."""
+        browser, aiozc = self.browser, self.aiozc
+        self.browser = self.aiozc = None
+        try:
+            if browser is not None:
+                await browser.async_cancel()
+            if aiozc is not None:
+                await aiozc.async_close()
+        except Exception:
+            log.exception("Closing the speaker browser failed")
 
     async def _ask_missed(self, loop, found):
         """Network-wide (multicast) discovery often misses a speaker that still answers
@@ -515,15 +654,33 @@ class Relay:
 
     def _token_ok(self, query):
         supplied = (query.get("token") or [""])[0]
-        return hmac.compare_digest(supplied, self.token)
+        # As bytes: compare_digest refuses text that is not plain ASCII.
+        return hmac.compare_digest(supplied.encode(), self.token.encode())
+
+    @staticmethod
+    def _who(connection, request):
+        return source_address(connection.remote_address, request.headers)
+
+    def _tried(self, connection, request, query):
+        """Check a request's token. "limited" means its source address is being refused,
+        "bad" that the token is wrong (which counts against that address)."""
+        who = self._who(connection, request)
+        if self.bad_tokens.refused(who):
+            return "limited"
+        if self._token_ok(query):
+            return "ok"
+        self.bad_tokens.miss(who)
+        return "bad"
 
     async def process_request(self, connection, request):
         """Plain HTTP: GET /devices lists the receivers; everything else is the WebSocket."""
         parts = urlsplit(request.path)
+        if self.bad_tokens.refused(self._who(connection, request)):
+            return connection.respond(HTTPStatus.TOO_MANY_REQUESTS, "too many wrong tokens, try again later\n")
         if parts.path != "/devices":
             return None
         query = parse_qs(parts.query)
-        if not self._token_ok(query):
+        if self._tried(connection, request, query) != "ok":
             return connection.respond(HTTPStatus.UNAUTHORIZED, "bad token\n")
         devices = await self.scan(force="refresh" in query)
         defaults = {m.identifier for m in map(self._match, self.default_targets) if m is not None}
@@ -715,8 +872,10 @@ class Relay:
 
     async def handler(self, websocket):
         query = parse_qs(urlsplit(websocket.request.path).query)
-        if not self._token_ok(query):
-            await websocket.close(code=4401, reason="bad token")
+        tried = self._tried(websocket, websocket.request, query)
+        if tried != "ok":
+            await websocket.close(code=4429 if tried == "limited" else 4401,
+                                  reason="too many wrong tokens" if tried == "limited" else "bad token")
             return
         wanted = query.get("target") or self.default_targets
         label = "%s:%s" % tuple(websocket.remote_address[:2]) if websocket.remote_address else "client"
@@ -813,23 +972,26 @@ async def list_devices():
         print(f"{d.name}\t{d.address}\t{d.device_info.raw_model or ''}\t{d.identifier}")
 
 
-async def run(relay, host, port, listening=None):
-    """Serve until cancelled. listening(port) is told the port actually in use."""
+async def run(relay, host, port, listening=None, ssl_context=None):
+    """Serve until cancelled. listening(port) is told the port actually in use. With an
+    ssl_context the port speaks TLS (wss://)."""
     asyncio.get_running_loop().set_exception_handler(quiet_unreachable)
     background = [asyncio.create_task(relay.janitor()), asyncio.create_task(relay.refresher())]
     try:
         # /devices is answered during the opening handshake, and waiting for one scan then
         # making another takes longer than the 10 s that websockets allows by default.
         async with serve(relay.handler, host, port, max_size=2**20, close_timeout=2,
-                         open_timeout=30, process_request=relay.process_request) as server:
+                         open_timeout=30, process_request=relay.process_request,
+                         ssl=ssl_context) as server:
             used = server.sockets[0].getsockname()[1]
-            log.info("Listening on %s:%d", host, used)
+            log.info("Listening on %s:%d%s", host, used, " (TLS)" if ssl_context else "")
             if listening:
                 listening(used)
             await asyncio.Future()
     finally:
         for task in background:
             task.cancel()
+        await relay.close()
 
 
 async def main():
@@ -852,7 +1014,12 @@ async def main():
                          "so a firewall rule can stay narrow (default: random)")
     ap.add_argument("--credentials", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "credentials.json"),
                     help="pairing credentials saved by pair.py, for receivers that ask for a code")
-    ap.add_argument("--token", default=os.environ.get("SOUNDRIPPLE_TOKEN"))
+    ap.add_argument("--token", default=os.environ.get("SOUNDRIPPLE_TOKEN"),
+                    help=f"the password apps use, at least {MIN_TOKEN_LENGTH} characters")
+    ap.add_argument("--tls-cert", default=os.environ.get("SOUNDRIPPLE_TLS_CERT"), metavar="FILE",
+                    help="certificate chain (PEM) to serve over TLS, so apps use wss:// (default: plain ws://)")
+    ap.add_argument("--tls-key", default=os.environ.get("SOUNDRIPPLE_TLS_KEY"), metavar="FILE",
+                    help="private key (PEM) for --tls-cert")
     ap.add_argument("--advertise", action="store_true",
                     help="announce the relay on the home network over mDNS (default: off)")
     ap.add_argument("--lan-address", action="append", type=parse_lan_address, metavar="IP",
@@ -861,22 +1028,36 @@ async def main():
     ap.add_argument("--show-setup", action="store_true",
                     help="print the addresses to paste into an app, secret token included, and exit")
     args = ap.parse_args()
+    if bool(args.tls_cert) != bool(args.tls_key):
+        raise SystemExit("Give both --tls-cert and --tls-key, or neither.")
     if args.show_setup:
         env_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "relay.env")
-        show_setup(find_token(args.token, os.environ, env_path),
+        token = find_token(args.token, os.environ, env_path)
+        if token and token_problem(token):
+            raise SystemExit(token_problem(token))
+        show_setup(token,
                    [("Address you gave", a) for a in args.lan_address] if args.lan_address else find_routes(),
-                   args.port, sys.stdout)
+                   args.port, sys.stdout, secure=bool(args.tls_cert))
         return
     if args.list:
         await list_devices()
         return
     if not args.token:
         raise SystemExit("Set --token or SOUNDRIPPLE_TOKEN")
+    if token_problem(args.token):
+        raise SystemExit(token_problem(args.token))
+    ssl_context = None
+    if args.tls_cert:
+        try:
+            ssl_context = make_ssl_context(args.tls_cert, args.tls_key)
+        except (OSError, ssl.SSLError) as ex:
+            raise SystemExit(f"Could not load the TLS certificate and key: {ex}")
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     asyncio.get_running_loop().set_exception_handler(quiet_unreachable)
     live_pcm.enable(args.latency_ms, args.buffer_ms, args.prebuffer_ms)
-    relay = Relay(args.target, args.token, args.volume, load_credentials(args.credentials), args.udp_ports)
+    relay = Relay(args.target, args.token, args.volume, load_credentials(args.credentials), args.udp_ports,
+                  browse=True)
     await relay.scan()
     adverts = []
 
@@ -885,7 +1066,7 @@ async def main():
             adverts.append(asyncio.create_task(advertise(port, args.host, args.lan_address)))
 
     try:
-        await run(relay, args.host, args.port, listening)
+        await run(relay, args.host, args.port, listening, ssl_context)
     finally:
         for task in adverts:
             task.cancel()

@@ -3,16 +3,19 @@ import asyncio
 import contextlib
 import errno
 import io
+import ipaddress
 import json
 import logging
 import os
 import re
 import socket
+import ssl
 import struct
 import sys
 import tempfile
 import types
 import time
+import urllib.error
 import urllib.request
 from urllib.parse import parse_qs, urlsplit
 
@@ -21,6 +24,7 @@ from pyatv.const import DeviceModel, PairingRequirement
 from pyatv.interface import DeviceInfo
 from pyatv.protocols.raop.protocols import StreamContext
 from websockets.asyncio.client import connect
+from websockets.exceptions import InvalidStatus
 from websockets.asyncio.server import serve
 
 import relay as r
@@ -751,9 +755,9 @@ async def test_speaker_taken_from_outside():
         r.pyatv.scan = saved
 
 
-async def get_devices(port):
+async def get_devices(port, token="tok"):
     def fetch():
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/devices?token=tok", timeout=5) as response:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/devices?token={token}", timeout=5) as response:
             return json.loads(response.read())
     return await asyncio.to_thread(fetch)
 
@@ -886,12 +890,12 @@ async def test_failed_advertisement_leaves_the_relay_running():
     try:
         for extra, expected in (([], []), (["--advertise"], [["10.0.0.5"]])):
             tried.clear()
-            sys.argv = ["relay.py", "--token", "tok", "--host", "127.0.0.1", "--port", str(port),
+            sys.argv = ["relay.py", "--token", "tok-0123456789abc", "--host", "127.0.0.1", "--port", str(port),
                         "--credentials", os.path.join(tempfile.gettempdir(), "soundripple-test-no-such-file"),
                         "--lan-address", "10.0.0.5"] + extra
             task = asyncio.create_task(r.main())
             await asyncio.sleep(0.5)
-            assert not task.done() and await get_devices(port) == []
+            assert not task.done() and await get_devices(port, "tok-0123456789abc") == []
             assert tried == expected, ("advertising is off unless asked for", tried)
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
@@ -1005,7 +1009,7 @@ async def test_show_setup_command():
     logging.getLogger().addHandler(handler)
     saved = r.pyatv.scan, sys.argv
     r.pyatv.scan = must_not_scan
-    sys.argv = ["relay.py", "--show-setup", "--token", "fake-token", "--lan-address", "10.0.0.5"]
+    sys.argv = ["relay.py", "--show-setup", "--token", "fake-token-1234567", "--lan-address", "10.0.0.5"]
     out = Terminal()
     try:
         with contextlib.redirect_stdout(out):
@@ -1013,8 +1017,333 @@ async def test_show_setup_command():
     finally:
         r.pyatv.scan, sys.argv = saved
         logging.getLogger().removeHandler(handler)
-    assert out.getvalue().splitlines()[-1] == "ws://10.0.0.5:8765/?token=fake-token", out.getvalue()
+    assert out.getvalue().splitlines()[-1] == "ws://10.0.0.5:8765/?token=fake-token-1234567", out.getvalue()
     assert "fake-token" not in logged.getvalue()
+
+
+def test_token_length():
+    assert r.token_problem("a" * 15) and not r.token_problem("a" * 16)
+    assert "zq9wvx" not in r.token_problem("zq9wvx"), "the message must not repeat the token"
+
+
+async def test_short_token_is_refused():
+    async def must_not_scan(*args, **kwargs):
+        raise AssertionError("scanned")
+
+    saved = r.pyatv.scan, sys.argv
+    r.pyatv.scan = must_not_scan
+    try:
+        for flags in (["--token", "zq9wvx"], ["--show-setup", "--token", "zq9wvx"]):
+            sys.argv = ["relay.py"] + flags
+            try:
+                await r.main()  # not wrapped in a task: SystemExit must reach this test
+            except SystemExit as ex:
+                assert "at least 16" in str(ex) and "zq9wvx" not in str(ex), ex
+            else:
+                raise AssertionError("a short token was accepted")
+    finally:
+        r.pyatv.scan, sys.argv = saved
+
+
+def test_bad_token_counter():
+    now = [0.0]
+    counter = r.BadTokens(clock=lambda: now[0])
+    for _ in range(r.BadTokens.LIMIT - 1):
+        counter.miss("1.2.3.4")
+        now[0] += 1
+    assert not counter.refused("1.2.3.4")
+    counter.miss("1.2.3.4")
+    assert counter.refused("1.2.3.4") and not counter.refused("5.6.7.8")
+    now[0] += r.BadTokens.COOLDOWN_S - 1
+    assert counter.refused("1.2.3.4")
+    now[0] += 2
+    assert not counter.refused("1.2.3.4") and "1.2.3.4" not in counter.misses
+    # Misses spread over more than the window never add up.
+    for _ in range(3 * r.BadTokens.LIMIT):
+        counter.miss("9.9.9.9")
+        now[0] += r.BadTokens.WINDOW_S / 3
+    assert not counter.refused("9.9.9.9")
+    # Memory stays bounded.
+    for i in range(3 * r.BadTokens.MAX_ADDRESSES):
+        counter.miss(f"10.{i // 250}.{i % 250}.1")
+    assert len(counter.misses) <= r.BadTokens.MAX_ADDRESSES
+
+
+def test_source_address():
+    assert r.source_address(("203.0.113.5", 1234), {}) == "203.0.113.5"
+    # A header is believed only from a proxy on this machine.
+    assert r.source_address(("203.0.113.5", 1234), {"CF-Connecting-IP": "198.51.100.1"}) == "203.0.113.5"
+    assert r.source_address(("127.0.0.1", 1), {"CF-Connecting-IP": "198.51.100.1"}) == "198.51.100.1"
+    assert r.source_address(("::1", 1, 0, 0), {"X-Forwarded-For": "198.51.100.2, 10.0.0.1"}) == "198.51.100.2"
+    assert r.source_address(("127.0.0.1", 1), {"X-Forwarded-For": "not an address"}) == "127.0.0.1"
+    assert r.source_address(("2001:db8:1:2:aaaa::1", 1, 0, 0), {}) == "2001:db8:1:2::/64"
+    assert r.source_address(None, {}) == "unknown"
+
+
+def http_status(port, token, scheme="http", context=None, headers=None):
+    def fetch():
+        request = urllib.request.Request(f"{scheme}://127.0.0.1:{port}/devices?token={token}",
+                                         headers=headers or {})
+        try:
+            with urllib.request.urlopen(request, timeout=5, context=context) as response:
+                return response.status
+        except urllib.error.HTTPError as ex:
+            return ex.code
+    return asyncio.to_thread(fetch)
+
+
+async def test_wrong_tokens_are_limited():
+    relay = r.Relay([], "right-token-123456")
+    relay.devices = [speaker("Den", "10.0.0.1", 7000, {})]
+    relay.scanned_at = time.monotonic() + 1e9
+    logged = io.StringIO()
+    handler = logging.StreamHandler(logged)
+    logging.getLogger().addHandler(handler)
+    try:
+        async with serve(relay.handler, "127.0.0.1", 0, process_request=relay.process_request) as server:
+            port = server.sockets[0].getsockname()[1]
+            # A token that is not plain ASCII is wrong, not an error.
+            assert await http_status(port, "%C3%A9") == 401
+            for i in range(r.BadTokens.LIMIT - 3):
+                assert await http_status(port, f"guess{i}") == 401
+            async with connect(f"ws://127.0.0.1:{port}/?token=wsguess") as ws:
+                await ws.wait_closed()
+                assert ws.close_code == 4401, ws.close_code
+            # Nine wrong so far: the right token still works.
+            assert await http_status(port, "right-token-123456") == 200
+            assert await http_status(port, "guess-last") == 401  # the tenth wrong one
+            # From here on the address is refused, even with the right token.
+            assert await http_status(port, "right-token-123456") == 429
+            try:
+                async with connect(f"ws://127.0.0.1:{port}/?token=right-token-123456"):
+                    raise AssertionError("a refused address got a WebSocket")
+            except InvalidStatus as ex:
+                assert ex.response.status_code == 429, ex.response.status_code
+            # Another source behind a proxy on this machine is not affected.
+            assert await http_status(port, "right-token-123456", headers={"CF-Connecting-IP": "198.51.100.7"}) == 200
+    finally:
+        logging.getLogger().removeHandler(handler)
+    text = logged.getvalue()
+    assert text.count("Refusing 127.0.0.1") == 1, text
+    for secret in ("right-token-123456", "guess0", "guess-last", "wsguess"):
+        assert secret not in text, "a token reached the log"
+
+
+async def test_responses_never_hold_the_token():
+    relay = r.Relay([], "right-token-123456")
+    relay.devices = [speaker("Den", "10.0.0.1", 7000, {})]
+    relay.scanned_at = time.monotonic() + 1e9
+    async with serve(relay.handler, "127.0.0.1", 0, process_request=relay.process_request) as server:
+        port = server.sockets[0].getsockname()[1]
+
+        def bad():
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{port}/devices?token=guess-body", timeout=5)
+            except urllib.error.HTTPError as ex:
+                return ex.read().decode() + str(ex.headers)
+        body = await asyncio.to_thread(bad)
+        assert "guess-body" not in body and "right-token" not in body, body
+        async with connect(f"ws://127.0.0.1:{port}/?token=guess-ws") as ws:
+            await ws.wait_closed()
+            assert "guess-ws" not in (ws.close_reason or ""), ws.close_reason
+
+
+def make_certificate(folder):
+    """A throwaway self-signed certificate for 127.0.0.1, made for this test only."""
+    import datetime
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from cryptography.x509.oid import NameOID
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "test")])
+    now = datetime.datetime.now(datetime.timezone.utc)
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(now - datetime.timedelta(minutes=1)).not_valid_after(now + datetime.timedelta(days=1))
+            .add_extension(x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]),
+                           critical=False)
+            .sign(key, hashes.SHA256()))
+    cert_path, key_path = os.path.join(folder, "cert.pem"), os.path.join(folder, "key.pem")
+    with open(cert_path, "wb") as f:
+        f.write(cert.public_bytes(serialization.Encoding.PEM))
+    with open(key_path, "wb") as f:
+        f.write(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL,
+                                  serialization.NoEncryption()))
+    return cert_path, key_path
+
+
+async def listen(relay, ssl_context=None):
+    """Run the relay on a free port; returns (task, port)."""
+    ports = []
+    task = asyncio.create_task(r.run(relay, "127.0.0.1", 0, ports.append, ssl_context))
+    for _ in range(100):
+        if ports:
+            return task, ports[0]
+        await asyncio.sleep(0.05)
+    raise AssertionError("the relay did not start")
+
+
+async def test_tls():
+    async def no_speakers(*args, **kwargs):
+        return []
+
+    saved = r.pyatv.scan
+    r.pyatv.scan = no_speakers  # run() starts background scans
+    tasks = []
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            cert, key = make_certificate(folder)
+            context = r.make_ssl_context(cert, key)
+            trust = ssl.create_default_context(cafile=cert)
+            for bad in ((cert, os.path.join(folder, "missing.pem")), (os.path.join(folder, "missing.pem"), key)):
+                try:
+                    r.make_ssl_context(*bad)
+                except OSError:
+                    pass
+                else:
+                    raise AssertionError("loaded a missing file")
+            task, port = await listen(r.Relay([], "right-token-123456"), context)
+            tasks.append(task)
+            assert await http_status(port, "right-token-123456", "https", trust) == 200
+            assert await http_status(port, "wrong", "https", trust) == 401
+            async with connect(f"wss://127.0.0.1:{port}/?token=right-token-123456", ssl=trust) as ws:
+                await asyncio.wait_for(ws.wait_closed(), 5)  # no speaker named: the relay ends the session
+                assert ws.close_code == 4404, ws.close_code
+            try:  # the same port does not answer plain ws://
+                async with connect(f"ws://127.0.0.1:{port}/?token=right-token-123456", open_timeout=3):
+                    raise AssertionError("plain ws:// worked on a TLS port")
+            except AssertionError:
+                raise
+            except Exception:
+                pass
+            # Without a certificate nothing changes: plain ws://.
+            task, port = await listen(r.Relay([], "right-token-123456"))
+            tasks.append(task)
+            assert await http_status(port, "right-token-123456") == 200
+            async with connect(f"ws://127.0.0.1:{port}/?token=right-token-123456") as ws:
+                await asyncio.wait_for(ws.wait_closed(), 5)
+                assert ws.close_code == 4404, ws.close_code
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        r.pyatv.scan = saved
+
+
+async def test_tls_flags():
+    saved = sys.argv
+    try:
+        sys.argv = ["relay.py", "--token", "right-token-123456", "--tls-cert", "only-a-cert.pem"]
+        try:
+            await r.main()  # not wrapped in a task: SystemExit must reach this test
+        except SystemExit as ex:
+            assert "both" in str(ex), ex
+        else:
+            raise AssertionError("one TLS file was accepted")
+        sys.argv = ["relay.py", "--token", "right-token-123456",
+                    "--tls-cert", "no-such.pem", "--tls-key", "no-such-key.pem"]
+        try:
+            await r.main()  # not wrapped in a task: SystemExit must reach this test
+        except SystemExit as ex:
+            assert "TLS" in str(ex) and "right-token" not in str(ex), ex
+        else:
+            raise AssertionError("missing TLS files were accepted")
+        sys.argv = ["relay.py", "--show-setup", "--token", "right-token-123456", "--lan-address", "10.0.0.5",
+                    "--tls-cert", "c.pem", "--tls-key", "k.pem"]
+        out = Terminal()
+        with contextlib.redirect_stdout(out):
+            await r.main()  # not wrapped in a task: SystemExit must reach this test
+        assert out.getvalue().splitlines()[-1] == "wss://10.0.0.5:8765/?token=right-token-123456", out.getvalue()
+    finally:
+        sys.argv = saved
+
+
+class BrowserZeroconf:
+    """Stands in for zeroconf: records that a browser was opened and closed."""
+    made = []
+
+    def __init__(self, ip_version=None):
+        self.zeroconf, self.closed, self.browsers = object(), False, []
+        BrowserZeroconf.made.append(self)
+
+    async def async_close(self):
+        self.closed = True
+
+
+class FakeBrowser:
+    def __init__(self, zc, types):
+        self.types, self.cancelled = types, False
+        BrowserZeroconf.made[-1].browsers.append(self)
+
+    async def async_cancel(self):
+        self.cancelled = True
+
+
+class BrokenZeroconf(BrowserZeroconf):
+    def __init__(self, ip_version=None):
+        raise OSError("no multicast here")
+
+
+async def test_open_browser():
+    """The browser stays open between scans, and a plain scan covers for it."""
+    calls = []
+    browser_hears, network_hears = [], []
+
+    async def fake_scan(loop, timeout=5, **kwargs):
+        calls.append(kwargs)
+        if "hosts" in kwargs:
+            return []
+        return list(browser_hears if "aiozc" in kwargs else network_hears)
+
+    def open_relay():
+        relay = r.Relay([], "tok", browse=True)
+        relay.BROWSE_WARM_S = 0
+        return relay
+
+    real = zeroconf.asyncio.AsyncZeroconf, zeroconf.asyncio.AsyncServiceBrowser, r.pyatv.scan
+    zeroconf.asyncio.AsyncZeroconf, zeroconf.asyncio.AsyncServiceBrowser = BrowserZeroconf, FakeBrowser
+    r.pyatv.scan = fake_scan
+    try:
+        browser_hears.append(speaker("Den", "10.0.0.1", 7000, {}))
+        relay = open_relay()
+        assert [d.name for d in await relay.scan(force=True)] == ["Den"]
+        zc, = BrowserZeroconf.made
+        assert zc.browsers[0].types == list(r.Relay.BROWSE_TYPES)
+        assert calls[0]["aiozc"] is zc and r.Protocol.RAOP in calls[0]["protocol"], calls
+        await relay.scan(force=True)
+        assert len(BrowserZeroconf.made) == 1, "the browser must stay open between scans"
+        assert all("aiozc" in c for c in calls), "no plain scan while the browser hears speakers"
+        await relay.close()
+        assert zc.closed and zc.browsers[0].cancelled and relay.aiozc is None
+        await relay.close()  # closing twice is harmless
+
+        # A browser that hears nothing falls back to asking the network.
+        browser_hears.clear()
+        network_hears.append(speaker("Den", "10.0.0.1", 7000, {}))
+        calls.clear()
+        relay = open_relay()
+        assert [d.name for d in await relay.scan(force=True)] == ["Den"]
+        assert any("aiozc" not in c for c in calls), calls
+        assert relay.browse, "an empty answer is not a failure"
+        await relay.close()
+
+        # A browser that cannot start is given up for good.
+        zeroconf.asyncio.AsyncZeroconf = BrokenZeroconf
+        calls.clear()
+        relay = open_relay()
+        assert [d.name for d in await relay.scan(force=True)] == ["Den"]
+        assert relay.browse is False and all("aiozc" not in c for c in calls), calls
+
+        # Off by default, so nothing else changes.
+        zeroconf.asyncio.AsyncZeroconf = BrowserZeroconf
+        BrowserZeroconf.made.clear()
+        await r.Relay([], "tok").scan(force=True)
+        assert not BrowserZeroconf.made
+    finally:
+        zeroconf.asyncio.AsyncZeroconf, zeroconf.asyncio.AsyncServiceBrowser, r.pyatv.scan = real
+        BrowserZeroconf.made.clear()
 
 
 async def main():
@@ -1091,6 +1420,15 @@ async def main():
     test_show_setup()
     await test_show_setup_command()
     await test_failed_advertisement_leaves_the_relay_running()
+    test_token_length()
+    await test_short_token_is_refused()
+    test_bad_token_counter()
+    test_source_address()
+    await test_wrong_tokens_are_limited()
+    await test_responses_never_hold_the_token()
+    await test_tls()
+    await test_tls_flags()
+    await test_open_browser()
     print("ok")
 
 
