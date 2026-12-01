@@ -18,7 +18,7 @@ from System import Action  # noqa: E402
 from System.Drawing import Icon  # noqa: E402
 from System.Reflection import BindingFlags  # noqa: E402
 
-TITLE = "AudioBridge"
+TITLE = "SoundRipple"
 TOOLTIP_LIMIT = 63  # Windows Forms raises an error for a longer tooltip
 SW_RESTORE = 9
 
@@ -149,11 +149,11 @@ class Tray:
             self._item(name, lambda *_, name=name: self._api._toggle_speaker(name),
                        enabled=not busy, checked=chosen)
         if not view["speakers"]:
-            self._item("No speakers listed yet. Open AudioBridge to find them.", None, enabled=False)
+            self._item("No speakers listed yet. Open SoundRipple to find them.", None, enabled=False)
         elif busy:
             self._item("Stop casting to change speakers", None, enabled=False)
         items.Add(WinForms.ToolStripSeparator())
-        self._item("Open AudioBridge", lambda *_: self.open())
+        self._item("Open SoundRipple", lambda *_: self.open())
         self._item("Quit", self._quit)
 
     def _item(self, text, clicked, enabled=True, checked=False):

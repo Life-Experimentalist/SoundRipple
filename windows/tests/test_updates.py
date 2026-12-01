@@ -27,7 +27,7 @@ def test_a_broken_state_file_means_no_updates(tmp_path):
 
 def test_the_update_uses_the_saved_source_and_keeps_script_checks(tmp_path, monkeypatch):
     version = installed(tmp_path)
-    monkeypatch.setenv("AUDIOBRIDGE_SOURCE", "https://elsewhere.example")
+    monkeypatch.setenv("SOUNDRIPPLE_SOURCE", "https://elsewhere.example")
     seen = {}
 
     def run(args, **kwargs):
@@ -37,8 +37,8 @@ def test_the_update_uses_the_saved_source_and_keeps_script_checks(tmp_path, monk
     updates.run_once(version / "install.ps1", tmp_path, run=run)
     assert seen["args"][-1] == "-Update"
     assert "Bypass" not in seen["args"]
-    assert "AUDIOBRIDGE_SOURCE" not in seen["env"]
-    assert seen["env"]["AUDIOBRIDGE_HOME"] == str(tmp_path)
+    assert "SOUNDRIPPLE_SOURCE" not in seen["env"]
+    assert seen["env"]["SOUNDRIPPLE_HOME"] == str(tmp_path)
 
 
 def test_a_failing_installer_does_not_stop_the_app(tmp_path):

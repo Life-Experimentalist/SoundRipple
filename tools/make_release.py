@@ -46,12 +46,12 @@ def make(out, repo=None, apk=None):
 
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
-    (out / "audiobridge-source.zip").write_bytes(data)
+    (out / "soundripple-source.zip").write_bytes(data)
     info = {"version": version, "sha256": hashlib.sha256(data).hexdigest()}
     (out / "version.json").write_text(json.dumps(info), encoding="ascii")
     (out / "install.ps1").write_text(script, encoding="ascii", newline="\r\n")
     if apk:
-        shutil.copyfile(apk, out / f"AudioBridge-{version}.apk")
+        shutil.copyfile(apk, out / f"SoundRipple-{version}.apk")
     return version
 
 

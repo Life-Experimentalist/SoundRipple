@@ -1,4 +1,4 @@
-package app.audiobridge;
+package app.soundripple;
 
 import android.content.Context;
 import android.net.wifi.WifiManager;
@@ -29,7 +29,7 @@ final class DirectEngine {
         void started(String address, String evidence);
     }
 
-    private static final String TAG = "AudioBridge";
+    private static final String TAG = "SoundRipple";
     // Starting and stopping take seconds, so one thread does both, in the order asked.
     private static final ExecutorService worker = Executors.newSingleThreadExecutor();
     private static final Handler main = new Handler(Looper.getMainLooper());
@@ -48,7 +48,7 @@ final class DirectEngine {
         try {
             // Without it Android may drop the multicast answers that finding speakers waits for.
             multicast = context.getApplicationContext().getSystemService(WifiManager.class)
-                    .createMulticastLock("audiobridge:direct");
+                    .createMulticastLock("soundripple:direct");
             multicast.setReferenceCounted(false);
             multicast.acquire();
         } catch (RuntimeException e) {

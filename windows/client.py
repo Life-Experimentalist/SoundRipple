@@ -1,4 +1,4 @@
-"""Network side of the AudioBridge Windows client, free of GUI and audio code.
+"""Network side of the SoundRipple Windows client, free of GUI and audio code.
 
 The wire format is the one the relay expects: binary WebSocket frames of raw
 16 bit little endian PCM, 44100 Hz, 2 channels. The audio comes from a source
@@ -265,7 +265,7 @@ class Streamer:
     def start(self):
         self._last_loud = time.monotonic()
         self._stop.clear()
-        self._thread = threading.Thread(target=self._run, name="audiobridge-net", daemon=True)
+        self._thread = threading.Thread(target=self._run, name="soundripple-net", daemon=True)
         self._thread.start()
         if self.source:
             self.source.start(self.feed)
@@ -396,7 +396,7 @@ class Streamer:
 
 def settings_path():
     return os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"),
-                        "AudioBridge", "settings.json")
+                        "SoundRipple", "settings.json")
 
 
 DEFAULT_SETTINGS = {"mode": "auto", "addresses": "", "cf_id": "", "cf_secret": "", "targets": [],

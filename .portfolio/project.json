@@ -1,9 +1,9 @@
 {
 	"$schema": "https://vkrishna04.me/schemas/project-manifest.schema.json",
 	"manifestVersion": 2,
-	"name": "AudioBridge",
+	"name": "SoundRipple",
 	"tagline": "Android and Windows sound on AirPlay speakers",
-	"summary": "AudioBridge plays the sound of an Android phone or a Windows PC on AirPlay speakers such as HomePods, with no Apple device in between. The apps can send it straight to the speakers or through a small self-hosted relay that you reach over your own network or VPN.",
+	"summary": "SoundRipple plays the sound of an Android phone or a Windows PC on AirPlay speakers such as HomePods, with no Apple device in between. The apps can send it straight to the speakers or through a small self-hosted relay that you reach over your own network or VPN.",
 	"status": "active",
 	"category": "Audio and networking",
 	"tier": "featured",
@@ -74,7 +74,7 @@
 		{
 			"type": "prose",
 			"heading": "How it works",
-			"body": "Android and Windows have no built-in way to send system sound to a HomePod. AudioBridge captures the audio on the phone or PC and passes it to a relay: a small Python program on a machine that shares a network with the speakers, such as a Raspberry Pi, a mini PC or the PC itself. The relay speaks AirPlay to the speakers. Only the WebSocket connection has to travel between networks, so the AirPlay traffic stays at home."
+			"body": "Android and Windows have no built-in way to send system sound to a HomePod. SoundRipple captures the audio on the phone or PC and passes it to a relay: a small Python program on a machine that shares a network with the speakers, such as a Raspberry Pi, a mini PC or the PC itself. The relay speaks AirPlay to the speakers. Only the WebSocket connection has to travel between networks, so the AirPlay traffic stays at home."
 		},
 		{
 			"type": "code",
@@ -104,7 +104,7 @@
 		}
 	],
 	"seo": {
-		"title": "AudioBridge: play Android and Windows audio on HomePod",
+		"title": "SoundRipple: play Android and Windows audio on HomePod",
 		"description": "Free Android and Windows apps that play your phone or PC sound on HomePod and other AirPlay speakers, directly or through a self-hosted relay."
 	}
 }

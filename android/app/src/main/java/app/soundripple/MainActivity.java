@@ -1,4 +1,4 @@
-package app.audiobridge;
+package app.soundripple;
 
 import android.Manifest;
 import android.content.ActivityNotFoundException;
@@ -59,7 +59,7 @@ public class MainActivity extends AppCompatActivity {
     private static final int REQ_PERMS = 1;
     private static final int REQ_CAPTURE = 2;
     /** The manifest alias of this activity that the Quick Settings tile opens. */
-    static final String START_ALIAS = "app.audiobridge.StartFromTile";
+    static final String START_ALIAS = "app.soundripple.StartFromTile";
     /** Speaker name to model code, kept so the main screen can draw each chosen speaker. */
     private static final String PREF_MODELS = "target_models";
     private static final String PREF_WALLPAPER = "wallpaper";
@@ -240,7 +240,7 @@ public class MainActivity extends AppCompatActivity {
                 }
                 Intent send = new Intent(Intent.ACTION_SEND)
                         .setType("text/plain")
-                        .putExtra(Intent.EXTRA_SUBJECT, "AudioBridge debug log")
+                        .putExtra(Intent.EXTRA_SUBJECT, "SoundRipple debug log")
                         .putExtra(Intent.EXTRA_TEXT, report);
                 startActivity(Intent.createChooser(send, "Share debug log"));
             });
@@ -383,7 +383,7 @@ public class MainActivity extends AppCompatActivity {
         networkButton.setVisibility(liftable ? View.VISIBLE : View.GONE);
         if (liftable) {
             networkButton.setText(why == NetPolicy.Verdict.DATA_SAVER
-                    ? "Open Data Saver settings for AudioBridge" : "Allow casting on mobile data");
+                    ? "Open Data Saver settings for SoundRipple" : "Allow casting on mobile data");
         }
     }
 
@@ -631,7 +631,7 @@ public class MainActivity extends AppCompatActivity {
                     showSpeakers(dialog, rows, result, relay, null, err);
                 }
             });
-        }, "audiobridge-speakers").start();
+        }, "soundripple-speakers").start();
     }
 
     /**
@@ -690,7 +690,7 @@ public class MainActivity extends AppCompatActivity {
                     showSpeakers(dialog, rows, result, "", evidence, err);
                 }
             });
-        }, "audiobridge-speakers").start();
+        }, "soundripple-speakers").start();
     }
 
     /** evidence is set when this phone's engine answered, and null when a relay did. */
@@ -872,7 +872,7 @@ public class MainActivity extends AppCompatActivity {
                             dialog.dismiss();
                         });
             });
-        }, "audiobridge-apps").start();
+        }, "soundripple-apps").start();
     }
 
     private void onButton() {

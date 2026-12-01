@@ -50,8 +50,8 @@ def run_once(script, root, run=subprocess.run):
 
 
 def _env(root):
-    env = dict(os.environ, AUDIOBRIDGE_HOME=str(root))
-    env.pop("AUDIOBRIDGE_SOURCE", None)  # the saved source is the one to use
+    env = dict(os.environ, SOUNDRIPPLE_HOME=str(root))
+    env.pop("SOUNDRIPPLE_SOURCE", None)  # the saved source is the one to use
     return env
 
 

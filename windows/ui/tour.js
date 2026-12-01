@@ -6,12 +6,12 @@
 // The speaker dialog opens above everything, so the tour cannot point inside it:
 // the Speakers step explains it instead.
 const TOUR_STEPS = [
-  { title: "Welcome to AudioBridge",
+  { title: "Welcome to SoundRipple",
     description: "It plays this PC's sound on your AirPlay speakers. This short tour shows what each part does." },
   { at: "#send-card", title: "Send through",
     description: "Auto suits most people. It uses your relay when one answers, and otherwise this PC sends the sound itself." },
   { at: "#relay-fields", title: "Relay addresses",
-    description: "A relay is AudioBridge running on another computer. If you do not run one, leave this empty and use Auto or This PC." },
+    description: "A relay is SoundRipple running on another computer. If you do not run one, leave this empty and use Auto or This PC." },
   { at: "#source-card", title: "Audio source",
     description: "Which sound output of this PC gets copied. The first choice follows whatever Windows is using." },
   { at: "#speakers-card", title: "Speakers",

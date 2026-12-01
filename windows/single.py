@@ -7,7 +7,7 @@ import ctypes
 import threading
 from ctypes import wintypes
 
-NAME = "Local\\AudioBridge.SingleInstance"
+NAME = "Local\\SoundRipple.SingleInstance"
 ERROR_ALREADY_EXISTS = 183
 INFINITE = 0xFFFFFFFF
 WAIT_OBJECT_0 = 0

@@ -1,6 +1,6 @@
-THIRD-PARTY LICENSES: AudioBridge for Android
+THIRD-PARTY LICENSES: SoundRipple for Android
 
-AudioBridge itself is under the Apache License 2.0. The parts below were
+SoundRipple itself is under the Apache License 2.0. The parts below were
 written by others and keep their own licenses.
 
 The Java list is Gradle's releaseRuntimeClasspath for the app; versions are the
@@ -25,14 +25,14 @@ in compiled form (assets/chaquopy/app.imy).
 Its copyright notices and the LGPL text are further down. You may replace it with a
 modified version that works with this app, and you may modify the app for your own
 use for that purpose, including reverse engineering needed to debug such changes.
-AudioBridge's own license does not limit this.
+SoundRipple's own license does not limit this.
 
-To rebuild the APK with a changed zeroconf you need the AudioBridge application
+To rebuild the APK with a changed zeroconf you need the SoundRipple application
 source (the android and relay folders). Point the zeroconf address and SHA-256 in
 android/app/build.gradle at your own source archive, then build with Gradle. A
 rebuilt APK is signed with your own key, so the installed app has to be removed first.
 
-This file does not include the source code of AudioBridge or of zeroconf.
+This file does not include the source code of SoundRipple or of zeroconf.
 
 ==============================================================================
 PYTHON AND NATIVE PARTS (the Java libraries are listed further down)

@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AudioBridge</title>
+<title>SoundRipple</title>
 <link rel="stylesheet" href="vendor/driverjs/driver.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
   <div>
-    <h1><img src="logo.svg" alt="" width="28" height="28">AudioBridge</h1>
+    <h1><img src="logo.svg" alt="" width="28" height="28">SoundRipple</h1>
     <p class="sub">PC sound to AirPlay speakers <span class="badge plain" id="version"></span></p>
   </div>
   <div class="header-tools" id="header-tools">
@@ -93,11 +93,11 @@
     <details class="steps">
       <summary>Where to find these on the relay computer</summary>
       <ol class="help">
-        <li>If you installed the relay with <code>deploy/install.sh</code> (Debian or Ubuntu), run this there:<code class="secret">~/audiobridge/.venv/bin/python ~/audiobridge/relay.py --show-setup</code></li>
+        <li>If you installed the relay with <code>deploy/install.sh</code> (Debian or Ubuntu), run this there:<code class="secret">~/soundripple/.venv/bin/python ~/soundripple/relay.py --show-setup</code></li>
         <li>If you start the relay by hand, run this in its <code>relay</code> folder with your own token. On Windows use PowerShell or Command Prompt.<code class="secret">uv run python relay.py --show-setup --token YOUR_TOKEN</code></li>
         <li>It prints a whole <code>ws://</code> line, token included, for each home network address. Use the line on the same network as your phone.</li>
         <li>If the relay uses a port other than 8765, add <code>--port</code> and the number. If the address is wrong or missing, add <code>--lan-address</code> and the right one.</li>
-        <li>After <code>install.sh</code>, the token is also in <code>audiobridge/relay.env</code> in your home folder there, on the line <code>AUDIOBRIDGE_TOKEN=</code>.</li>
+        <li>After <code>install.sh</code>, the token is also in <code>soundripple/relay.env</code> in your home folder there, on the line <code>SOUNDRIPPLE_TOKEN=</code>.</li>
       </ol>
     </details>
   </section>

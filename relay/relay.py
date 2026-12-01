@@ -1,4 +1,4 @@
-"""AudioBridge relay: phone audio in over WebSocket, AirPlay out to speakers.
+"""SoundRipple relay: phone audio in over WebSocket, AirPlay out to speakers.
 
 Protocol: the client opens ws://host:PORT/?token=SECRET and sends binary
 frames of raw 16 bit little endian PCM, 44100 Hz, 2 channels. Any number of
@@ -40,7 +40,7 @@ AirPlay RAOP port), default (matches a --target) and in_use (a client of this
 relay is playing on it).
 
 --advertise announces the relay on the home network over mDNS as
-_audiobridge._tcp.local. (off unless given; the record never holds the token).
+_soundripple._tcp.local. (off unless given; the record never holds the token).
 
 Run:  python relay.py --target "Entertainment Room" --token SECRET
       python relay.py --list
@@ -259,7 +259,7 @@ def parse_lan_address(text):
     return str(ipaddress.IPv4Address(text))
 
 
-MDNS_TYPE = "_audiobridge._tcp.local."
+MDNS_TYPE = "_soundripple._tcp.local."
 
 
 async def advertise(port, host, named=None):
@@ -275,9 +275,9 @@ async def advertise(port, host, named=None):
             log.warning("Not advertising: no home network address to use (see --lan-address)")
             return
         # Not this machine's host name, which can carry its owner's name.
-        info = AsyncServiceInfo(MDNS_TYPE, "AudioBridge relay." + MDNS_TYPE, port=port,
+        info = AsyncServiceInfo(MDNS_TYPE, "SoundRipple relay." + MDNS_TYPE, port=port,
                                 parsed_addresses=addresses,
-                                server=f"audiobridge-{secrets.token_hex(4)}.local.")
+                                server=f"soundripple-{secrets.token_hex(4)}.local.")
         zc = AsyncZeroconf(interfaces=addresses, ip_version=IPVersion.V4Only)
         try:
             await (await zc.async_register_service(info, allow_name_change=True))
@@ -290,15 +290,15 @@ async def advertise(port, host, named=None):
 
 
 def find_token(given, environ, env_path):
-    """The token from --token, else AUDIOBRIDGE_TOKEN, else the relay.env file, else None."""
-    token = given or environ.get("AUDIOBRIDGE_TOKEN")
+    """The token from --token, else SOUNDRIPPLE_TOKEN, else the relay.env file, else None."""
+    token = given or environ.get("SOUNDRIPPLE_TOKEN")
     if token:
         return token
     try:
         with open(env_path, encoding="utf-8-sig") as f:
             for line in f:
                 key, _, value = line.strip().partition("=")
-                if key == "AUDIOBRIDGE_TOKEN":
+                if key == "SOUNDRIPPLE_TOKEN":
                     token = value.strip().strip("\"'")
     except FileNotFoundError:
         pass
@@ -309,7 +309,7 @@ NO_TOKEN = """No token found. A token is the password your apps use to reach the
 Make one:
     python3 -c "import secrets; print(secrets.token_urlsafe(32))"
 Then save it in a file named relay.env next to relay.py, as one line:
-    AUDIOBRIDGE_TOKEN=the-text-you-got
+    SOUNDRIPPLE_TOKEN=the-text-you-got
 A relay you start by hand does not read relay.env: give it the same token with --token."""
 
 
@@ -734,8 +734,8 @@ class Relay:
         total = 0
         peak = 0
         last = loop.time()
-        # Debug aid: set AUDIOBRIDGE_DUMP to a file path to keep the raw PCM received.
-        dump_path = os.environ.get("AUDIOBRIDGE_DUMP")
+        # Debug aid: set SOUNDRIPPLE_DUMP to a file path to keep the raw PCM received.
+        dump_path = os.environ.get("SOUNDRIPPLE_DUMP")
         dump = open(dump_path, "wb") if dump_path else None
         try:
             async for message in websocket:
@@ -852,7 +852,7 @@ async def main():
                          "so a firewall rule can stay narrow (default: random)")
     ap.add_argument("--credentials", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "credentials.json"),
                     help="pairing credentials saved by pair.py, for receivers that ask for a code")
-    ap.add_argument("--token", default=os.environ.get("AUDIOBRIDGE_TOKEN"))
+    ap.add_argument("--token", default=os.environ.get("SOUNDRIPPLE_TOKEN"))
     ap.add_argument("--advertise", action="store_true",
                     help="announce the relay on the home network over mDNS (default: off)")
     ap.add_argument("--lan-address", action="append", type=parse_lan_address, metavar="IP",
@@ -871,7 +871,7 @@ async def main():
         await list_devices()
         return
     if not args.token:
-        raise SystemExit("Set --token or AUDIOBRIDGE_TOKEN")
+        raise SystemExit("Set --token or SOUNDRIPPLE_TOKEN")
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     asyncio.get_running_loop().set_exception_handler(quiet_unreachable)

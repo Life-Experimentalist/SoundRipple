@@ -421,7 +421,7 @@ def test_check_addresses():
 
 
 def test_settings_round_trip_and_bad_files(tmp_path):
-    path = str(tmp_path / "AudioBridge" / "settings.json")
+    path = str(tmp_path / "SoundRipple" / "settings.json")
     assert client.load_settings(path) == client.DEFAULT_SETTINGS
     saved = {"mode": "direct", "addresses": "ws://a\nws://b","cf_id": "i", "cf_secret": "s", "targets": ["K"], "device": "D",
              "target_models": {"K": "AudioAccessory6,1"},

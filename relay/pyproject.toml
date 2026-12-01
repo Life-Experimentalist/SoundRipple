@@ -1,5 +1,5 @@
 [project]
-name = "audiobridge-relay"
+name = "soundripple-relay"
 version = "0.1.0"
 description = "Receives phone audio over WebSocket and plays it to HomePods over AirPlay"
 requires-python = ">=3.11"

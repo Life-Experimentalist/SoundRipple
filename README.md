@@ -1,4 +1,4 @@
-# AudioBridge
+# SoundRipple
 
 Play your phone's or PC's sound on AirPlay speakers (HomePods, Apple TV, other AirPlay receivers) without an Apple device in the chain.
 
@@ -28,7 +28,7 @@ See [docs/INSTALL.md](docs/INSTALL.md) for installing, updating and what Windows
 
 ## Run the relay
 
-New to this? [docs/SETUP.md](docs/SETUP.md) goes through it in plain steps. For help from Claude, there is a skill in [skills/audiobridge-relay-setup](skills/audiobridge-relay-setup/SKILL.md).
+New to this? [docs/SETUP.md](docs/SETUP.md) goes through it in plain steps. For help from Claude, there is a skill in [skills/soundripple-relay-setup](skills/soundripple-relay-setup/SKILL.md).
 
 ```bash
 cd relay
@@ -36,9 +36,9 @@ uv run python relay.py --list                       # show the AirPlay speakers 
 uv run python relay.py --target "Living Room" --token CHOOSE_A_LONG_SECRET
 ```
 
-Useful options: `--target` (repeat for several speakers; used when a client does not pick any), `--volume 20`, `--port 8765`, `--latency-ms 200`. The token can also be set with `AUDIOBRIDGE_TOKEN`.
+Useful options: `--target` (repeat for several speakers; used when a client does not pick any), `--volume 20`, `--port 8765`, `--latency-ms 200`. The token can also be set with `SOUNDRIPPLE_TOKEN`.
 
-`relay.py --show-setup` prints the address lines to paste into an app, then exits. It looks for your home network or hotspot, Tailscale or Headscale, Cloudflare WARP (Zero Trust only), WireGuard, ZeroTier, NetBird and other VPNs, and lists the home line first. A listed line has not been proven reachable from your phone. The lines include your secret token. It takes the token from `--token`, `AUDIOBRIDGE_TOKEN` or a `relay.env` next to `relay.py`; add `--port` if the relay does not use 8765. `--advertise` (off by default) announces the relay on the home network over mDNS as `_audiobridge._tcp.local.`, without the token. No app looks for it yet. `--lan-address IP` sets the address for both when the ones found are not right.
+`relay.py --show-setup` prints the address lines to paste into an app, then exits. It looks for your home network or hotspot, Tailscale or Headscale, Cloudflare WARP (Zero Trust only), WireGuard, ZeroTier, NetBird and other VPNs, and lists the home line first. A listed line has not been proven reachable from your phone. The lines include your secret token. It takes the token from `--token`, `SOUNDRIPPLE_TOKEN` or a `relay.env` next to `relay.py`; add `--port` if the relay does not use 8765. `--advertise` (off by default) announces the relay on the home network over mDNS as `_soundripple._tcp.local.`, without the token. No app looks for it yet. `--lan-address IP` sets the address for both when the ones found are not right.
 
 Some receivers, an Apple TV for example, refuse a stream until you pair once with a code shown on their screen:
 
@@ -56,7 +56,7 @@ On a Debian or Ubuntu machine:
 bash deploy/install.sh --target "Living Room" --volume 20
 ```
 
-It creates `~/audiobridge`, a Python environment, a generated token in `relay.env` and a systemd service named `audiobridge`. The token is printed at the end. Add `--user` to install it as a user service, which needs no `sudo` (the script tells you if one `sudo` command is still needed to keep it running after logout).
+It creates `~/soundripple`, a Python environment, a generated token in `relay.env` and a systemd service named `soundripple`. The token is printed at the end. Add `--user` to install it as a user service, which needs no `sudo` (the script tells you if one `sudo` command is still needed to keep it running after logout).
 
 ### If the relay machine has a firewall
 
@@ -88,7 +88,7 @@ This only works between devices that use the same relay. The Windows app's This 
 
 AirPlay discovery sometimes misses a speaker for a moment. The relay scans again before giving up and remembers speakers it saw in the last 10 minutes.
 
-On Android, the cast does not send audio over mobile data or metered Wi-Fi until you switch on "Allow casting on mobile data". If Data Saver restricts the app, the cast also waits on metered networks. A waiting cast says why and carries on by itself when the network is allowed. This is not a strict data block: fetching the speaker list is not held back, a little audio may go out in the moment before Android reports that Wi-Fi dropped, and if the app cannot tell what the network is, it lets the cast run. There is also a Quick Settings tile named AudioBridge, which you add from the panel's edit screen. It shows what the cast is doing, stops it with a tap (also from the lock screen), or opens the app to start one. Android still asks for screen capture permission at each start. The mobile data switch and the tile are new in 1.9, and neither has been tried on a phone yet.
+On Android, the cast does not send audio over mobile data or metered Wi-Fi until you switch on "Allow casting on mobile data". If Data Saver restricts the app, the cast also waits on metered networks. A waiting cast says why and carries on by itself when the network is allowed. This is not a strict data block: fetching the speaker list is not held back, a little audio may go out in the moment before Android reports that Wi-Fi dropped, and if the app cannot tell what the network is, it lets the cast run. There is also a Quick Settings tile named SoundRipple, which you add from the panel's edit screen. It shows what the cast is doing, stops it with a tap (also from the lock screen), or opens the app to start one. Android still asks for screen capture permission at each start. The mobile data switch and the tile are new in 1.9, and neither has been tried on a phone yet.
 
 ## Reaching the relay from outside
 
@@ -120,4 +120,4 @@ A client can also choose its own delay, from 100 to 2000 ms, with `&delay=N` in 
 
 ## License
 
-Apache License 2.0, see [LICENSE](LICENSE). The libraries AudioBridge uses keep their own licenses.
+Apache License 2.0, see [LICENSE](LICENSE). The libraries SoundRipple uses keep their own licenses.

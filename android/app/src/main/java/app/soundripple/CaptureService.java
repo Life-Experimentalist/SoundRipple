@@ -1,4 +1,4 @@
-package app.audiobridge;
+package app.soundripple;
 
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -51,12 +51,12 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Captures the phone's media playback audio (AudioPlaybackCapture) and sends it
- * as raw 16 bit stereo 44100 Hz PCM over a WebSocket to the AudioBridge relay, which in
+ * as raw 16 bit stereo 44100 Hz PCM over a WebSocket to the SoundRipple relay, which in
  * "This phone (no relay)" mode runs inside this app (DirectEngine).
  */
 public class CaptureService extends Service {
-    public static final String ACTION_START = "app.audiobridge.START";
-    public static final String ACTION_STOP = "app.audiobridge.STOP";
+    public static final String ACTION_START = "app.soundripple.START";
+    public static final String ACTION_STOP = "app.soundripple.STOP";
     public static final String EXTRA_CODE = "code";
     public static final String EXTRA_DATA = "data";
     public static final String EXTRA_URL = "url";
@@ -69,15 +69,15 @@ public class CaptureService extends Service {
     /** Speakers to play on, one name per line; empty means the relay's defaults. */
     public static final String EXTRA_TARGETS = "targets";
     /** The delay setting changed during a cast; EXTRA_DELAY holds it in ms. */
-    public static final String ACTION_DELAY = "app.audiobridge.DELAY";
+    public static final String ACTION_DELAY = "app.soundripple.DELAY";
     public static final String EXTRA_DELAY = "delay";
     /** The mobile data switch changed during a cast. */
-    public static final String ACTION_NETWORK = "app.audiobridge.NETWORK";
+    public static final String ACTION_NETWORK = "app.soundripple.NETWORK";
     /** "This phone (no relay)": no address is given, the app runs the relay itself. */
     public static final String EXTRA_DIRECT = "direct";
 
     /** SharedPreferences file and keys that the activity uses too. */
-    public static final String PREFS = "audiobridge";
+    public static final String PREFS = "soundripple";
     public static final String PREF_DELAY = "delay";
     /** The user allows casting on mobile data and metered Wi-Fi. Off by default. */
     public static final String PREF_MOBILE = "allowMobile";
@@ -90,10 +90,10 @@ public class CaptureService extends Service {
     public static final String PREF_STOP_REASON = "stopReason";
     public static final String PREF_STOP_TIME = "stopTime";
 
-    private static final String TAG = "AudioBridge";
+    private static final String TAG = "SoundRipple";
     /** What the status calls the other end in "This phone (no relay)". */
     private static final String OWN_ENGINE = "this phone's engine";
-    private static final String CHANNEL = "audiobridge";
+    private static final String CHANNEL = "soundripple";
     private static final int CASTING_NOTIFICATION = 1;
     private static final int STOPPED_NOTIFICATION = 2;
     private static final String SPEAKER_MISSING = "Speaker not found, retrying";
@@ -233,7 +233,7 @@ public class CaptureService extends Service {
         }
 
         createChannel();
-        startForeground(CASTING_NOTIFICATION, buildNotification("AudioBridge: starting", "Getting ready"),
+        startForeground(CASTING_NOTIFICATION, buildNotification("SoundRipple: starting", "Getting ready"),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION);
 
         direct = intent.getBooleanExtra(EXTRA_DIRECT, false);
@@ -324,7 +324,7 @@ public class CaptureService extends Service {
         shownNotification = "";
         watchNetwork();
         connect();
-        captureThread = new Thread(this::captureLoop, "audiobridge-capture");
+        captureThread = new Thread(this::captureLoop, "soundripple-capture");
         captureThread.start();
         return START_NOT_STICKY;
     }
@@ -701,7 +701,7 @@ public class CaptureService extends Service {
                     + "to reach the speakers. Casting resumes by itself once it is.";
         }
         return why == NetPolicy.Verdict.DATA_SAVER
-                ? "Waiting: Data Saver restricts AudioBridge on this network, so nothing is sent. "
+                ? "Waiting: Data Saver restricts SoundRipple on this network, so nothing is sent. "
                         + "Casting resumes by itself on Wi-Fi that is not metered, or when Data Saver allows it."
                 : "Waiting: this is mobile data or metered Wi-Fi, and casting on it is off, so nothing "
                         + "is sent. Casting resumes by itself on Wi-Fi that is not metered, or when you allow it.";
@@ -811,31 +811,31 @@ public class CaptureService extends Service {
         String text;
         if (!retry) {
             phase = Phase.WAITING;
-            title = "AudioBridge: not casting";
+            title = "SoundRipple: not casting";
             text = "The relay rejected the token. Press Stop, fix the address and start again.";
         } else if (blocked == NetPolicy.Verdict.NO_LOCAL_NETWORK) {
             phase = Phase.BLOCKED;
-            title = "AudioBridge: waiting for Wi-Fi";
+            title = "SoundRipple: waiting for Wi-Fi";
             text = "Nothing is sent. This phone (no relay) needs Wi-Fi or Ethernet.\nSpeakers: " + speakers;
         } else if (blocked != NetPolicy.Verdict.ALLOWED) {
             phase = Phase.BLOCKED;
             boolean saver = blocked == NetPolicy.Verdict.DATA_SAVER;
-            title = saver ? "AudioBridge: blocked by Data Saver" : "AudioBridge: blocked on mobile data";
+            title = saver ? "SoundRipple: blocked by Data Saver" : "SoundRipple: blocked on mobile data";
             text = (saver ? "Nothing is sent. Waiting for unmetered Wi-Fi, or for Data Saver to allow it."
                     : "Nothing is sent. Waiting for unmetered Wi-Fi. Tap to open the app and allow "
                     + "mobile data and metered Wi-Fi.")
                     + "\nSpeakers: " + speakers;
         } else if (speakerMissing) {
             phase = Phase.WAITING;
-            title = "AudioBridge: waiting for the speaker";
+            title = "SoundRipple: waiting for the speaker";
             text = SPEAKER_MISSING + "\nSpeakers: " + speakers;
         } else if (!connected) {
             phase = Phase.WAITING;
-            title = direct ? "AudioBridge: starting" : "AudioBridge: waiting for the relay";
+            title = direct ? "SoundRipple: starting" : "SoundRipple: waiting for the relay";
             text = "Connecting. Speakers: " + speakers;
         } else {
             phase = Phase.CASTING;
-            title = "AudioBridge: casting";
+            title = "SoundRipple: casting";
             String notice = speakerNotice;
             text = "To " + speakers + (notice.isEmpty() ? "" : "\n" + notice);
         }
@@ -999,7 +999,7 @@ public class CaptureService extends Service {
     private void acquireLocks() {
         try {
             wakeLock = getSystemService(PowerManager.class)
-                    .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "audiobridge:cast");
+                    .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "soundripple:cast");
             wakeLock.setReferenceCounted(false);
             wakeLock.acquire();
         } catch (Exception e) {
@@ -1009,7 +1009,7 @@ public class CaptureService extends Service {
             // Only counts up to Android 13. From 14 the system turns it into a low latency
             // lock, which is active only with the screen on and this app in front.
             wifiLock = getApplicationContext().getSystemService(WifiManager.class)
-                    .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "audiobridge:cast");
+                    .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "soundripple:cast");
             wifiLock.setReferenceCounted(false);
             wifiLock.acquire();
         } catch (Exception e) {
@@ -1042,9 +1042,9 @@ public class CaptureService extends Service {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         getSystemService(NotificationManager.class).notify(STOPPED_NOTIFICATION,
                 new Notification.Builder(this, CHANNEL)
-                        .setContentTitle("AudioBridge stopped casting")
+                        .setContentTitle("SoundRipple stopped casting")
                         .setContentText(reason)
-                        .setSmallIcon(R.drawable.ic_stat_audiobridge)
+                        .setSmallIcon(R.drawable.ic_stat_soundripple)
                         .setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE))
                         .setAutoCancel(true)
                         .build());
@@ -1052,7 +1052,7 @@ public class CaptureService extends Service {
 
     private void createChannel() {
         getSystemService(NotificationManager.class).createNotificationChannel(
-                new NotificationChannel(CHANNEL, "AudioBridge", NotificationManager.IMPORTANCE_LOW));
+                new NotificationChannel(CHANNEL, "SoundRipple", NotificationManager.IMPORTANCE_LOW));
     }
 
     private Notification buildNotification(String title, String text) {
@@ -1064,7 +1064,7 @@ public class CaptureService extends Service {
                 .setContentTitle(title)
                 .setContentText(text)
                 .setStyle(new Notification.BigTextStyle().bigText(text))
-                .setSmallIcon(R.drawable.ic_stat_audiobridge)
+                .setSmallIcon(R.drawable.ic_stat_soundripple)
                 .setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE))
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)

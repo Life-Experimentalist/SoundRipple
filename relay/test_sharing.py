@@ -848,10 +848,10 @@ async def test_advertise():
             info = zc.info
             assert zc.interfaces == want and info.parsed_addresses() == want, (zc.interfaces, want)
             assert (info.type, info.name, info.port) == (
-                "_audiobridge._tcp.local.", "AudioBridge relay._audiobridge._tcp.local.", 8765), info
+                "_soundripple._tcp.local.", "SoundRipple relay._soundripple._tcp.local.", 8765), info
             # no TXT data at all, so nothing to carry the token or anything about the user
             assert info.properties == {} and info.text in (b"", b"\x00"), (info.properties, info.text)
-            assert re.fullmatch(r"audiobridge-[0-9a-f]{8}\.local\.", info.server), info.server
+            assert re.fullmatch(r"soundripple-[0-9a-f]{8}\.local\.", info.server), info.server
             assert not zc.closed
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
@@ -887,7 +887,7 @@ async def test_failed_advertisement_leaves_the_relay_running():
         for extra, expected in (([], []), (["--advertise"], [["10.0.0.5"]])):
             tried.clear()
             sys.argv = ["relay.py", "--token", "tok", "--host", "127.0.0.1", "--port", str(port),
-                        "--credentials", os.path.join(tempfile.gettempdir(), "audiobridge-test-no-such-file"),
+                        "--credentials", os.path.join(tempfile.gettempdir(), "soundripple-test-no-such-file"),
                         "--lan-address", "10.0.0.5"] + extra
             task = asyncio.create_task(r.main())
             await asyncio.sleep(0.5)
@@ -911,12 +911,12 @@ def test_find_token():
         path = os.path.join(folder, "relay.env")
         assert r.find_token(None, {}, path) is None
         with open(path, "w", encoding="utf-8-sig") as f:  # Notepad may add this mark
-            f.write('AUDIOBRIDGE_TOKEN="fake-file"\n')
+            f.write('SOUNDRIPPLE_TOKEN="fake-file"\n')
         assert r.find_token(None, {}, path) == "fake-file"
-        assert r.find_token(None, {"AUDIOBRIDGE_TOKEN": "fake-environ"}, path) == "fake-environ"
-        assert r.find_token("fake-given", {"AUDIOBRIDGE_TOKEN": "fake-environ"}, path) == "fake-given"
+        assert r.find_token(None, {"SOUNDRIPPLE_TOKEN": "fake-environ"}, path) == "fake-environ"
+        assert r.find_token("fake-given", {"SOUNDRIPPLE_TOKEN": "fake-environ"}, path) == "fake-given"
         with open(path, "w", encoding="utf-8") as f:
-            f.write("# AUDIOBRIDGE_TOKEN=old\nOTHER=1\nAUDIOBRIDGE_TOKEN=\n")
+            f.write("# SOUNDRIPPLE_TOKEN=old\nOTHER=1\nSOUNDRIPPLE_TOKEN=\n")
         assert r.find_token(None, {}, path) is None
 
 
@@ -961,9 +961,9 @@ def test_find_routes():
     assert "head.example.net" not in str(own)
     unknown = r.find_routes(adapters, run("", team))
     assert ("Tailscale or Headscale", "100.101.102.103") in unknown, unknown
-    assert r.cli_output("audiobridge-no-such-tool") == ""
+    assert r.cli_output("soundripple-no-such-tool") == ""
     # A file planted in the current folder is not run, only one in an absolute PATH folder.
-    name = "audiobridge-planted"
+    name = "soundripple-planted"
     was_here, was_path = os.getcwd(), os.environ.get("PATH", "")
     with tempfile.TemporaryDirectory() as folder:
         planted = os.path.join(folder, name + (".exe" if os.name == "nt" else ""))

@@ -20,7 +20,7 @@ print(second.first)
 
 @pytest.fixture
 def name():
-    return "Local\\AudioBridge.Test." + uuid.uuid4().hex
+    return "Local\\SoundRipple.Test." + uuid.uuid4().hex
 
 
 def launch_second_copy(name):

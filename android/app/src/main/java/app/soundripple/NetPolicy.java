@@ -1,4 +1,4 @@
-package app.audiobridge;
+package app.soundripple;
 
 import java.util.List;
 

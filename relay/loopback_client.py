@@ -1,4 +1,4 @@
-"""Send this PC's playback audio (WASAPI loopback) to the AudioBridge relay.
+"""Send this PC's playback audio (WASAPI loopback) to the SoundRipple relay.
 
 Stand-in for the phone app: same format on the wire (16 bit stereo 44100 Hz raw PCM
 over a WebSocket), so anything that plays on the PC can be heard on the HomePods.

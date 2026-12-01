@@ -1,10 +1,10 @@
-# AudioBridge for Windows
+# SoundRipple for Windows
 
 A small desktop app that plays the sound of your PC on AirPlay speakers. The "Send through" switch picks one of three modes:
 
 - **Auto** (what a fresh install starts in): uses your relay when one answers, and This PC otherwise (see below).
 - **This PC**: the app sends AirPlay itself, so no separate relay has to be installed or running. The PC and the speakers must be on the same network.
-- **Relay**: the app sends the sound to an AudioBridge relay on another computer, which plays it on the speakers. Use it when this PC cannot reach them itself, or so that your devices take turns on the speakers.
+- **Relay**: the app sends the sound to a SoundRipple relay on another computer, which plays it on the speakers. Use it when this PC cannot reach them itself, or so that your devices take turns on the speakers.
 
 In every mode the app captures audio, sends it as raw 16 bit PCM (44100 Hz, stereo) over a WebSocket, and reconnects by itself when the link drops. When this PC sends the sound, the other end of that WebSocket is the relay code (`..\relay`) running inside the app. It listens only on 127.0.0.1, on a port picked at random, and asks for a token made fresh each run.
 
@@ -14,7 +14,7 @@ The window is a local web page (the `ui` folder: HTML, CSS and JavaScript, no bu
 
 ## Files
 
-- `audiobridge_win.py`: starts the window.
+- `soundripple_win.py`: starts the window.
 - `api.py`: what the page calls (start, stop, status, speakers, pairing, settings).
 - `tray.py`: the tray icon, its menu, and what closing the window does.
 - `single.py`: keeps it to one running copy.
@@ -32,7 +32,7 @@ To use the app without building anything, install it from a release: see [docs/I
 
 You need Python 3.12 or newer and [uv](https://docs.astral.sh/uv/).
 
-    uv run audiobridge_win.py
+    uv run soundripple_win.py
 
 uv installs the dependencies (numpy, pyatv, pyaudiowpatch, pywebview, soxr, srptools, websockets) on the first run. When run from source, `engine.py` loads the relay from `..\relay`, so keep the two folders next to each other.
 
@@ -40,13 +40,13 @@ uv installs the dependencies (numpy, pyatv, pyaudiowpatch, pywebview, soxr, srpt
 
     powershell -ExecutionPolicy Bypass -File build.ps1
 
-This produces `dist\AudioBridge.exe`, a windowed exe with no console. The `ui` folder, pywebview and the relay code are bundled into it, and `ui\icon.ico` is the exe's icon (the window uses it too).
+This produces `dist\SoundRipple.exe`, a windowed exe with no console. The `ui` folder, pywebview and the relay code are bundled into it, and `ui\icon.ico` is the exe's icon (the window uses it too).
 
 The logo is `logo.svg` in the folder above. After changing it, run `uv run python make_icon.py` before building. It draws the icon with Microsoft Edge in the background. A test fails while `ui\logo.svg` differs from the original.
 
 ## Auto: relay or This PC
 
-Two copies of AudioBridge can only take turns on a speaker when both send through the same relay. The relay inside this app is a second relay: it knows nothing about a relay on another machine, or about the one inside another copy. So when you have a relay, Auto sends through it, and the relay settles who plays, for example between your phone and this PC.
+Two copies of SoundRipple can only take turns on a speaker when both send through the same relay. The relay inside this app is a second relay: it knows nothing about a relay on another machine, or about the one inside another copy. So when you have a relay, Auto sends through it, and the relay settles who plays, for example between your phone and this PC.
 
 Auto looks when you press "Start casting" or "Choose speakers". It tries the relay addresses in order, allowing 3 seconds for each:
 
@@ -84,7 +84,7 @@ Some receivers, an Apple TV for example, refuse a stream until you pair once wit
 
 If the code is not accepted, press "Pair" again to get a new one. A receiver that does not show a code cannot be paired from the app.
 
-The credentials are saved to `%APPDATA%\AudioBridge\credentials.json` and used again on later runs. The file is plain text, so keep it private. Pairing done here covers only this PC as the sender. When the list comes from a relay it says "needs pairing on the relay", and you pair on the relay machine (see the main README).
+The credentials are saved to `%APPDATA%\SoundRipple\credentials.json` and used again on later runs. The file is plain text, so keep it private. Pairing done here covers only this PC as the sender. When the list comes from a relay it says "needs pairing on the relay", and you pair on the relay machine (see the main README).
 
 ## Cast through a relay
 
@@ -116,7 +116,7 @@ Audio is captured before the Windows volume control, so the Windows volume slide
 
 ## Tray icon
 
-While the app is open it has an icon next to the clock (Windows may keep it behind the arrow there). Pointing at it shows the status. A left click opens the window. A right click gives a menu with the status, Start or Stop casting, a tick for each speaker, Open AudioBridge and Quit.
+While the app is open it has an icon next to the clock (Windows may keep it behind the arrow there). Pointing at it shows the status. A left click opens the window. A right click gives a menu with the status, Start or Stop casting, a tick for each speaker, Open SoundRipple and Quit.
 
 The speakers in the menu are the ones from the last list the app fetched, plus any that are chosen. Press "Choose speakers" in the window once to fill it. They can only be changed while nothing is casting. Start casting in the menu uses the saved settings, and opens the window if it cannot start.
 
@@ -125,7 +125,7 @@ Two settings under "This app", both off at first:
 - **Keep running in the tray when the window is closed.** Close then hides the window and a cast carries on. Quit in the tray menu ends the app.
 - **Start minimised to tray.** The app opens with only the icon. It needs the first setting.
 
-AudioBridge does not start itself when you sign in to Windows.
+SoundRipple does not start itself when you sign in to Windows.
 
 Only one copy runs at a time. Starting it again opens the window of the copy that is already running, also when that one is in the tray. The two find each other through a named object inside your Windows session, so nothing is opened on the network.
 
@@ -135,7 +135,7 @@ Unless the first setting above is on, closing the window stops casting and ends 
 
 ## Settings
 
-Saved to `%APPDATA%\AudioBridge\settings.json`: the mode, addresses, Cloudflare id and secret, chosen speakers, audio source, delay, colour theme, the two tray settings and the last speaker list (for the tray menu). A delay outside 100 to 2000 or between two steps is corrected to an allowed value, and one that is not a number becomes 200. The chosen speakers are one list shared by all modes. The file is plain text, so treat it as private. Apple TV pairing credentials are in `credentials.json` in the same folder.
+Saved to `%APPDATA%\SoundRipple\settings.json`: the mode, addresses, Cloudflare id and secret, chosen speakers, audio source, delay, colour theme, the two tray settings and the last speaker list (for the tray menu). A delay outside 100 to 2000 or between two steps is corrected to an allowed value, and one that is not a number becomes 200. The chosen speakers are one list shared by all modes. The file is plain text, so treat it as private. Apple TV pairing credentials are in `credentials.json` in the same folder.
 
 ## Version
 

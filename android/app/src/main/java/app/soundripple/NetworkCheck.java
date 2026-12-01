@@ -1,4 +1,4 @@
-package app.audiobridge;
+package app.soundripple;
 
 import android.content.Context;
 import android.net.ConnectivityManager;
@@ -41,7 +41,7 @@ final class NetworkCheck {
             return NetPolicy.decide(nets, mobileAllowed, saver);
         } catch (RuntimeException e) {
             // Cannot tell, so do not block. Some Android 11 builds throw here.
-            Log.w("AudioBridge", "Cannot read the network state", e);
+            Log.w("SoundRipple", "Cannot read the network state", e);
             return NetPolicy.Verdict.ALLOWED;
         }
     }
@@ -61,7 +61,7 @@ final class NetworkCheck {
             }
             return NetPolicy.decideDirect(nets);
         } catch (RuntimeException e) {
-            Log.w("AudioBridge", "Cannot read the network state", e);
+            Log.w("SoundRipple", "Cannot read the network state", e);
             return NetPolicy.Verdict.ALLOWED;
         }
     }

@@ -1,4 +1,4 @@
-package app.audiobridge;
+package app.soundripple;
 
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -46,7 +46,7 @@ final class DebugReport {
                 prefs.getString("cfid", ""), prefs.getString("cfsecret", ""));
         boolean direct = CaptureService.isDirect(prefs);
 
-        StringBuilder head = new StringBuilder("AudioBridge debug log\n");
+        StringBuilder head = new StringBuilder("SoundRipple debug log\n");
         line(head, "Made", time(System.currentTimeMillis()));
         line(head, "App", version(context));
         line(head, "Android", Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")");

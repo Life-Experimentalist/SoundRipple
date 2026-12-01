@@ -1,13 +1,13 @@
-package app.audiobridge;
+package app.soundripple;
 
 import java.util.Arrays;
 
 /**
  * Tests for NetPolicy. No test library, so it runs with the JDK alone. From android/:
  *
- *   javac -d OUT app/src/main/java/app/audiobridge/NetPolicy.java
- *       app/src/test/java/app/audiobridge/NetPolicyTest.java
- *   java -cp OUT app.audiobridge.NetPolicyTest
+ *   javac -d OUT app/src/main/java/app/soundripple/NetPolicy.java
+ *       app/src/test/java/app/soundripple/NetPolicyTest.java
+ *   java -cp OUT app.soundripple.NetPolicyTest
  */
 public class NetPolicyTest {
     private static int checks;

@@ -185,7 +185,7 @@ wheels = [
 ]
 
 [[package]]
-name = "audiobridge-windows"
+name = "soundripple-windows"
 version = "1.11.0"
 source = { virtual = "." }
 dependencies = [

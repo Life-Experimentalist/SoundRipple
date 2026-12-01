@@ -1,15 +1,15 @@
-# AudioBridge for Windows: install, update or remove. Nothing here needs admin rights.
+# SoundRipple for Windows: install, update or remove. Nothing here needs admin rights.
 #
 # It runs the app from its source with uv, so there is no downloaded .exe.
 # A "source" is a folder, or an https address, that holds version.json and
-# audiobridge-source.zip (tools\make_release.py makes both). For a GitHub repository that is
+# soundripple-source.zip (tools\make_release.py makes both). For a GitHub repository that is
 #   https://github.com/OWNER/REPO/releases/latest/download
 #
 #   powershell -File install.ps1 -Source C:\path\to\release      install
 #   powershell -File install.ps1 -Update                         update from the saved source
 #   powershell -File install.ps1 -Uninstall                      remove (settings are kept)
 param(
-    [string]$Source = $env:AUDIOBRIDGE_SOURCE,
+    [string]$Source = $env:SOUNDRIPPLE_SOURCE,
     [switch]$Update,
     [switch]$Uninstall
 )
@@ -19,11 +19,11 @@ $ProgressPreference = "SilentlyContinue"
 # tools\make_release.py fills this in when it is given a repository, for the one line install.
 $DefaultSource = ""
 
-$Root = if ($env:AUDIOBRIDGE_HOME) { $env:AUDIOBRIDGE_HOME } else { Join-Path $env:LOCALAPPDATA "AudioBridge" }
-$MenuDir = if ($env:AUDIOBRIDGE_MENU) { $env:AUDIOBRIDGE_MENU } else { [Environment]::GetFolderPath("Programs") }
+$Root = if ($env:SOUNDRIPPLE_HOME) { $env:SOUNDRIPPLE_HOME } else { Join-Path $env:LOCALAPPDATA "SoundRipple" }
+$MenuDir = if ($env:SOUNDRIPPLE_MENU) { $env:SOUNDRIPPLE_MENU } else { [Environment]::GetFolderPath("Programs") }
 $Versions = Join-Path $Root "versions"
 $StateFile = Join-Path $Root "install.json"
-$Shortcut = Join-Path $MenuDir "AudioBridge.lnk"
+$Shortcut = Join-Path $MenuDir "SoundRipple.lnk"
 
 function Get-State {
     if (Test-Path $StateFile) { Get-Content $StateFile -Raw | ConvertFrom-Json }
@@ -60,7 +60,7 @@ function Set-Shortcut([string]$App) {
     New-Item -ItemType Directory -Force $MenuDir | Out-Null
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut($Shortcut)
     $link.TargetPath = Join-Path $App ".venv\Scripts\pythonw.exe"
-    $link.Arguments = "audiobridge_win.py"
+    $link.Arguments = "soundripple_win.py"
     $link.WorkingDirectory = $App
     $link.IconLocation = Join-Path $App "ui\icon.ico"
     $link.Save()
@@ -79,7 +79,7 @@ if ($Uninstall) {
     if (Test-Path $Shortcut) { Remove-Item -LiteralPath $Shortcut -Force }
     if (Test-Path $Versions) { Remove-Item -LiteralPath $Versions -Recurse -Force }
     if (Test-Path $StateFile) { Remove-Item -LiteralPath $StateFile -Force }
-    Write-Host "AudioBridge is removed. Your settings in $env:APPDATA\AudioBridge are kept."
+    Write-Host "SoundRipple is removed. Your settings in $env:APPDATA\SoundRipple are kept."
     return
 }
 
@@ -89,7 +89,7 @@ if (-not $Source) { $Source = $DefaultSource }
 if (-not $Source) { throw "No source given. Use -Source with a release folder or an https address." }
 if ($Source -notmatch "^[a-z]+://") { $Source = (Resolve-Path -LiteralPath $Source).Path }
 
-$work = Join-Path ([IO.Path]::GetTempPath()) ("audiobridge-" + [guid]::NewGuid().ToString("N"))
+$work = Join-Path ([IO.Path]::GetTempPath()) ("soundripple-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Force $work, $Versions | Out-Null
 # One install or update at a time.
 $lock = [IO.File]::Open((Join-Path $Root "install.lock"), "OpenOrCreate", "ReadWrite", "None")
@@ -101,16 +101,16 @@ try {
     $name = $release.version + "-" + $release.sha256.Substring(0, 8).ToLower()
 
     if ($Update -and $state -and [version]$release.version -le [version]$state.version) {
-        Write-Host "AudioBridge $($state.version) is up to date."
+        Write-Host "SoundRipple $($state.version) is up to date."
         return
     }
 
     $folder = Join-Path $Versions $name
     $app = Join-Path $folder "windows"
     if (-not (Test-Path (Join-Path $folder "installed.ok"))) {
-        Write-Host "Getting AudioBridge $($release.version)..."
-        $zip = Join-Path $work "audiobridge-source.zip"
-        Get-SourceFile $Source "audiobridge-source.zip" $zip
+        Write-Host "Getting SoundRipple $($release.version)..."
+        $zip = Join-Path $work "soundripple-source.zip"
+        Get-SourceFile $Source "soundripple-source.zip" $zip
         if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $release.sha256) {
             throw "The download does not match its checksum, so nothing was installed."
         }
@@ -148,7 +148,7 @@ try {
     $json = @{ source = $Source; version = $release.version; folder = $name; previous = $previous } | ConvertTo-Json
     [IO.File]::WriteAllText($StateFile, $json)
     Remove-OtherVersions @($name, $previous)
-    Write-Host "AudioBridge $($release.version) is installed. Open it from the Start menu."
+    Write-Host "SoundRipple $($release.version) is installed. Open it from the Start menu."
     if ($state) { Write-Host "If it is open now, quit it from the tray and open it again to use this version." }
 } finally {
     $lock.Dispose()

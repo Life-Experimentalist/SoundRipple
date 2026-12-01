@@ -1,4 +1,4 @@
-package app.audiobridge;
+package app.soundripple;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
@@ -55,16 +55,16 @@ final class TourOverlay extends FrameLayout {
         String otherApp = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
                 ? " If you pick a different app there, that one is cast instead." : "";
         return new Step[]{
-                new Step(0, "Welcome to AudioBridge",
+                new Step(0, "Welcome to SoundRipple",
                         "It sends this phone's sound to your AirPlay speakers, from the phone itself or "
-                                + "through the AudioBridge relay, a program on a computer. This short tour "
+                                + "through the SoundRipple relay, a program on a computer. This short tour "
                                 + "shows what each part does."),
                 new Step(R.id.settingsButton, "Settings",
                         "Light or dark, colours from your wallpaper where Android offers them, "
                                 + "this tour again, and the debug log."),
                 new Step(R.id.connectionCard, "Connection",
                         "This phone (no relay): the phone finds the speakers on your Wi-Fi and plays to "
-                                + "them itself. This way is new. Relay: a computer running the AudioBridge "
+                                + "them itself. This way is new. Relay: a computer running the SoundRipple "
                                 + "relay does that part."),
                 new Step(R.id.relayCard, "Relay",
                         "Paste your relay's address, with its token. It starts with ws:// or wss://. You "
@@ -97,14 +97,14 @@ final class TourOverlay extends FrameLayout {
                                 + "seconds."),
                 new Step(R.id.startButton, "Start casting",
                         "Android may first ask for the microphone permission, which it requires for "
-                                + "capturing the phone's sound (AudioBridge does not record from the "
+                                + "capturing the phone's sound (SoundRipple does not record from the "
                                 + "microphone), and for notifications. Then Android shows its own "
-                                + "screen-sharing question, every time. AudioBridge cannot change it."
+                                + "screen-sharing question, every time. SoundRipple cannot change it."
                                 + otherApp + " While casting the button reads Stop. The line below it says "
                                 + "what is happening."),
                 new Step(0, "That is all",
                         "Settings brings this tour back at any time. While casting, the notification has "
-                                + "a Stop button. If you add the AudioBridge tile to Quick Settings, it "
+                                + "a Stop button. If you add the SoundRipple tile to Quick Settings, it "
                                 + "stops a cast, or opens the app to start one."),
         };
     }
@@ -223,7 +223,7 @@ final class TourOverlay extends FrameLayout {
         Step step = steps.get(i);
         title.setText(step.title);
         boolean project = i == steps.size() - 1 && !MainActivity.REPO_URL.isEmpty();
-        text.setText(project ? step.text + "\n\nIf AudioBridge is useful to you, a star on GitHub helps "
+        text.setText(project ? step.text + "\n\nIf SoundRipple is useful to you, a star on GitHub helps "
                 + "others find it. The setup guide and the place to report problems are there too."
                 : step.text);
         View link = findViewById(R.id.tourLink);

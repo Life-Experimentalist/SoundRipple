@@ -74,7 +74,7 @@ const MODE_TEXT = {
     empty: "No AirPlay speakers found on this network yet. Try again in a few seconds.",
   },
   relay: {
-    help: "A relay (AudioBridge running on another computer) sends the sound to the speakers. Use it when this PC cannot reach them itself, or so that your devices take turns on the speakers.",
+    help: "A relay (SoundRipple running on another computer) sends the sound to the speakers. Use it when this PC cannot reach them itself, or so that your devices take turns on the speakers.",
     speakers: "Relay default means the speakers the relay was started with. Press Choose to pick others from the ones the relay can see.",
     none: "Relay default",
     empty: "The relay sees no AirPlay speakers",

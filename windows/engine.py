@@ -50,7 +50,7 @@ class Engine:
                 ready = threading.Event()
                 self._address = None
                 self._thread = threading.Thread(target=self._run, args=(ready,),
-                                                name="audiobridge-engine", daemon=True)
+                                                name="soundripple-engine", daemon=True)
                 self._thread.start()
                 ready.wait(START_TIMEOUT)
             if not self._address:

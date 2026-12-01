@@ -51,15 +51,15 @@ def zeroconfSources = tasks.register('extractZeroconf', Sync) {
 }
 
 android {
-    namespace 'app.audiobridge'
+    namespace 'app.soundripple'
     compileSdk 35
 
     defaultConfig {
-        applicationId 'app.audiobridge'
+        applicationId 'app.soundripple'
         minSdk 29          // AudioPlaybackCapture needs Android 10
         targetSdk 35
-        versionCode 12
-        versionName '1.12'
+        versionCode 13
+        versionName '1.13'
         ndk { abiFilters 'arm64-v8a' }   // Python for direct mode is packaged for this one only
     }
 

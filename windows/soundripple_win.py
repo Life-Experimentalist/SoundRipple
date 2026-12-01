@@ -1,4 +1,4 @@
-"""AudioBridge for Windows: sends what this PC plays to an AudioBridge relay.
+"""SoundRipple for Windows: sends what this PC plays to a SoundRipple relay.
 
 The window is a local web page (ui folder) shown with pywebview, which uses the
 Edge WebView2 runtime that comes with Windows 11. api.py is what the page calls.
@@ -23,7 +23,7 @@ import tray  # noqa: E402
 import updates  # noqa: E402
 from api import Api  # noqa: E402
 
-TITLE = "AudioBridge"
+TITLE = "SoundRipple"
 DARK_BACKGROUND, LIGHT_BACKGROUND = "#171717", "#fcfcfc"
 
 
@@ -74,7 +74,7 @@ def main():
         webview.start(icon=os.path.join(ui_folder(), "icon.ico"))  # the built exe has it too
     except Exception as exc:
         ctypes.windll.user32.MessageBoxW(
-            None, f"AudioBridge could not open its window.\n\nIt needs the Microsoft Edge WebView2 "
+            None, f"SoundRipple could not open its window.\n\nIt needs the Microsoft Edge WebView2 "
                   f"runtime, which Windows 11 includes.\n\n({type(exc).__name__})", TITLE, 0x10)
         raise SystemExit(1)
 

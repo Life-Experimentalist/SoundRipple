@@ -1,6 +1,6 @@
-THIRD-PARTY LICENSES: AudioBridge for Windows (AudioBridge.exe)
+THIRD-PARTY LICENSES: SoundRipple for Windows (SoundRipple.exe)
 
-AudioBridge itself is under the Apache License 2.0 (see LICENSE). The parts below
+SoundRipple itself is under the Apache License 2.0 (see LICENSE). The parts below
 were written by others and keep their own licenses.
 
 The list comes from the module tables of a PyInstaller build, so it covers what
@@ -23,14 +23,14 @@ version 2.1 or later:
 Their copyright notices and the LGPL text are further down. You may replace any of
 these libraries with a modified version that works with this program, and you may
 modify the program for your own use for that purpose, including reverse engineering
-needed to debug such changes. AudioBridge's own license does not limit this.
+needed to debug such changes. SoundRipple's own license does not limit this.
 
 The exe is one file made with PyInstaller. To rebuild it with a changed library you
-need the AudioBridge application source (the windows and relay folders) and its
-build script, windows/build.ps1. AudioBridge itself is under the Apache License 2.0
+need the SoundRipple application source (the windows and relay folders) and its
+build script, windows/build.ps1. SoundRipple itself is under the Apache License 2.0
 (see the LICENSE file).
 
-This file does not include the source code of AudioBridge or of these libraries.
+This file does not include the source code of SoundRipple or of these libraries.
 
 ==============================================================================
 COMPONENTS

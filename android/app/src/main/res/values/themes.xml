@@ -2,7 +2,7 @@
 <resources>
     <!-- On Android 12 and newer the colours come from the wallpaper (see DynamicColors in
          MainActivity). These seed colours are what older phones use. -->
-    <style name="Theme.AudioBridge" parent="Theme.Material3.DayNight.NoActionBar">
+    <style name="Theme.SoundRipple" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">#006A6A</item>
         <item name="colorOnPrimary">#FFFFFF</item>
         <item name="colorPrimaryContainer">#9CF1F0</item>

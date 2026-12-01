@@ -68,7 +68,7 @@ class Capture:
     def start(self, feed):
         self._feed = feed
         self._stop.clear()
-        self._thread = threading.Thread(target=self._run, name="audiobridge-capture", daemon=True)
+        self._thread = threading.Thread(target=self._run, name="soundripple-capture", daemon=True)
         self._thread.start()
 
     def stop(self):

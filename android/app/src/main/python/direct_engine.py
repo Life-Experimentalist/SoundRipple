@@ -64,7 +64,7 @@ class _Engine:
         self.relay = None
         self.loop = None
         self.ready = threading.Event()
-        self.thread = threading.Thread(target=self._run, name="audiobridge-engine", daemon=True)
+        self.thread = threading.Thread(target=self._run, name="soundripple-engine", daemon=True)
 
     def _run(self):
         try:

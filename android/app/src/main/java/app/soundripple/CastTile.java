@@ -1,4 +1,4 @@
-package app.audiobridge;
+package app.soundripple;
 
 import android.annotation.SuppressLint;
 import android.app.PendingIntent;
@@ -68,9 +68,9 @@ public class CastTile extends TileService {
         }
         tile.setState(CaptureService.phase == CaptureService.Phase.IDLE
                 ? Tile.STATE_INACTIVE : Tile.STATE_ACTIVE);
-        tile.setLabel("AudioBridge");
+        tile.setLabel("SoundRipple");
         tile.setSubtitle(state);
-        tile.setContentDescription("AudioBridge, " + state);
+        tile.setContentDescription("SoundRipple, " + state);
         tile.updateTile();
     }
 

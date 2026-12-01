@@ -1,10 +1,10 @@
-# Setting up AudioBridge
+# Setting up SoundRipple
 
 These steps are for people who do not write code. You will type a few commands into a terminal window.
 
 ## What a relay is
 
-AudioBridge plays the sound of your phone or PC on AirPlay speakers. A relay is a small program that sits in the middle: your phone or PC sends the sound to it, and it passes the sound on to the speakers. It has to run on a computer that is on the same home network as the speakers.
+SoundRipple plays the sound of your phone or PC on AirPlay speakers. A relay is a small program that sits in the middle: your phone or PC sends the sound to it, and it passes the sound on to the speakers. It has to run on a computer that is on the same home network as the speakers.
 
 ## Do you need one?
 
@@ -21,9 +21,9 @@ You need:
 
 - That computer, switched on and on the same network as your speakers, with internet access during the install.
 - Python 3.11 or newer on it. To check, run `python3 --version`.
-- A copy of the whole AudioBridge folder on it.
+- A copy of the whole SoundRipple folder on it.
 
-Open a terminal on that computer, go into the AudioBridge folder and run this as your normal user (do not put `sudo` in front):
+Open a terminal on that computer, go into the SoundRipple folder and run this as your normal user (do not put `sudo` in front):
 
 ```bash
 bash deploy/install.sh
@@ -31,9 +31,9 @@ bash deploy/install.sh
 
 The installer:
 
-- creates a folder named `audiobridge` in your home folder and downloads what the relay needs into it,
-- makes a token, which is the password your apps use to reach the relay, and saves it in `audiobridge/relay.env`,
-- sets the relay up as a service named `audiobridge` and starts it. It may ask for your password, because this step uses `sudo`.
+- creates a folder named `soundripple` in your home folder and downloads what the relay needs into it,
+- makes a token, which is the password your apps use to reach the relay, and saves it in `soundripple/relay.env`,
+- sets the relay up as a service named `soundripple` and starts it. It may ask for your password, because this step uses `sudo`.
 
 It prints your token at the end, so do not share a screenshot or a copy of that screen.
 
@@ -44,7 +44,7 @@ If you cannot or do not want to use `sudo`, run `bash deploy/install.sh --user`.
 To see the speakers the relay computer can find:
 
 ```bash
-~/audiobridge/.venv/bin/python ~/audiobridge/relay.py --list
+~/soundripple/.venv/bin/python ~/soundripple/relay.py --list
 ```
 
 You can pick speakers inside the app. If you also want speakers that play when you pick none, run the installer again and name them:
@@ -60,23 +60,23 @@ Use `--target` once for each speaker. `--volume` is the speaker volume set when 
 Some receivers, an Apple TV for example, show a code and refuse sound until you pair once. Changing the Apple TV's AirPlay setting to allow anyone on the same network avoids pairing. To pair instead:
 
 ```bash
-~/audiobridge/.venv/bin/python ~/audiobridge/pair.py "Receiver name" airplay
+~/soundripple/.venv/bin/python ~/soundripple/pair.py "Receiver name" airplay
 ```
 
-When the TV shows the code, save it in a file named `pair_pin.txt` in the `audiobridge` folder. Create the file after the command says it is waiting, using a second terminal window or a text editor. The command waits about two minutes. For example, if the code is 1234:
+When the TV shows the code, save it in a file named `pair_pin.txt` in the `soundripple` folder. Create the file after the command says it is waiting, using a second terminal window or a text editor. The command waits about two minutes. For example, if the code is 1234:
 
 ```bash
-echo 1234 > ~/audiobridge/pair_pin.txt
+echo 1234 > ~/soundripple/pair_pin.txt
 ```
 
-The result is saved in `audiobridge/credentials.json`. Keep that file private. Then restart the relay so it reads it: `sudo systemctl restart audiobridge` (with `--user` installs: `systemctl --user restart audiobridge`).
+The result is saved in `soundripple/credentials.json`. Keep that file private. Then restart the relay so it reads it: `sudo systemctl restart soundripple` (with `--user` installs: `systemctl --user restart soundripple`).
 
 ## Find your address and token
 
 On the relay computer, in a terminal window:
 
 ```bash
-~/audiobridge/.venv/bin/python ~/audiobridge/relay.py --show-setup
+~/soundripple/.venv/bin/python ~/soundripple/relay.py --show-setup
 ```
 
 It prints a warning, a list of the ways it found to reach that computer, and then one address line for each, like this (the warning and a note are left out here):
@@ -95,7 +95,7 @@ Good to know:
 
 - The line contains your secret token. Anyone who has it and can reach the relay can play on your speakers. Do not post it, send it in a chat (including to an AI assistant) or include it in a screenshot. To get it onto your phone, use a way only you can read, or type it in.
 - If you installed with `--port`, add the same number: `--show-setup --port 9000`. The command does not look up the port the service uses, and shows 8765 unless you say otherwise.
-- The token lives in the file `relay.env` next to `relay.py`, which after installing is `audiobridge/relay.env` in your home folder. It holds one line, `AUDIOBRIDGE_TOKEN=...`. Keep it private. `--show-setup` uses a token given with `--token` first, then the `AUDIOBRIDGE_TOKEN` environment setting, then this file.
+- The token lives in the file `relay.env` next to `relay.py`, which after installing is `soundripple/relay.env` in your home folder. It holds one line, `SOUNDRIPPLE_TOKEN=...`. Keep it private. `--show-setup` uses a token given with `--token` first, then the `SOUNDRIPPLE_TOKEN` environment setting, then this file.
 - The command only writes to a terminal window. It refuses to write into a file, another program or a service log.
 - It looks for IPv4 addresses on your home network (including a phone hotspot the relay computer has joined), on the computer's own hotspot, and on Tailscale, Headscale, Cloudflare WARP, WireGuard, ZeroTier, NetBird and other VPN connections. Connections used only by containers and virtual machines are left out. VPNs are recognised by the name of the connection, so one with an unusual name can be missed or get the wrong label.
 - WARP is listed only when it is signed in to a Zero Trust organisation. The ordinary 1.1.1.1 app cannot lead back to your computer. To tell Tailscale from Headscale, and Zero Trust from 1.1.1.1, it asks the `tailscale` and `warp-cli` commands on that computer.
@@ -107,7 +107,7 @@ Your router may give the relay computer a new address after a while. If the app 
 If the relay computer has no screen, run the same command from another computer over SSH, with your own user name and address. The `-t` matters: without it the command refuses to print.
 
 ```bash
-ssh -t USER@RELAY_ADDRESS "cd ~/audiobridge && .venv/bin/python relay.py --show-setup"
+ssh -t USER@RELAY_ADDRESS "cd ~/soundripple && .venv/bin/python relay.py --show-setup"
 ```
 
 ## Away from home: which address to use
@@ -125,7 +125,7 @@ A line you add yourself looks like `ws://ADDRESS:8765/?token=YOUR_TOKEN`. Put it
 
 ### Cloudflare WARP
 
-Turning WARP on does not by itself connect your phone to your home. The steps below set up a Cloudflare Tunnel private network. Menu names change, so check Cloudflare's guide, [Connect an IP/CIDR](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/private-net/cloudflared/connect-cidr/). These steps have not been tested with AudioBridge. Do them in this order:
+Turning WARP on does not by itself connect your phone to your home. The steps below set up a Cloudflare Tunnel private network. Menu names change, so check Cloudflare's guide, [Connect an IP/CIDR](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/private-net/cloudflared/connect-cidr/). These steps have not been tested with SoundRipple. Do them in this order:
 
 1. Choose the address. It helps to give the relay computer a second private address just for this. Your home line then keeps going straight over your Wi-Fi, and only the second address goes through Cloudflare.
 2. In Zero Trust, add Gateway network rules that allow your own user to reach that address on the relay port only, and block everything else to it. Network rules need the Gateway proxy to be on. Do this before the route exists, because a route alone opens every port on that address to your enrolled devices.
@@ -159,7 +159,7 @@ Do not give the relay a public web address and do not forward a port to it on yo
 
 ## Running it by hand
 
-On a computer without the installer, you need [uv](https://docs.astral.sh/uv/). In a terminal, go into the `relay` folder inside the AudioBridge folder.
+On a computer without the installer, you need [uv](https://docs.astral.sh/uv/). In a terminal, go into the `relay` folder inside the SoundRipple folder.
 
 1. Make a token and keep it somewhere private:
 
@@ -189,24 +189,24 @@ A relay started by hand does not read `relay.env`. Only `--show-setup` (and the 
 
 ## Announcing the relay on the network
 
-Starting `relay.py` with `--advertise` announces the relay on your home network (mDNS, service type `_audiobridge._tcp.local.`). It is off by default, and the installer does not turn it on. No AudioBridge app looks for this announcement yet, so you still have to enter the address yourself. The announcement holds a fixed service name, a made-up host name, the port and the home network addresses. It does not include your token. `--lan-address` chooses the addresses.
+Starting `relay.py` with `--advertise` announces the relay on your home network (mDNS, service type `_soundripple._tcp.local.`). It is off by default, and the installer does not turn it on. No SoundRipple app looks for this announcement yet, so you still have to enter the address yourself. The announcement holds a fixed service name, a made-up host name, the port and the home network addresses. It does not include your token. `--lan-address` chooses the addresses.
 
 ## When something goes wrong
 
 First look at what the relay says. On an installed relay:
 
 ```bash
-journalctl -u audiobridge -f
+journalctl -u soundripple -f
 ```
 
-With a `--user` install: `journalctl --user -u audiobridge -f`. Press Ctrl+C to stop watching. For a relay started by hand, read its terminal window.
+With a `--user` install: `journalctl --user -u soundripple -f`. Press Ctrl+C to stop watching. For a relay started by hand, read its terminal window.
 
 | What you see | What to try |
 |---|---|
 | The installer stops with an error | Read the last lines it printed, which usually name what is missing. Check `python3 --version` shows 3.11 or newer. Fix that and run it again. |
-| `--show-setup` is an unknown option | The installed relay is an old copy. Run the installer from a newer AudioBridge folder, with your usual options. |
-| The app times out or cannot reach the relay | Check the relay is running (`systemctl status audiobridge`, or `systemctl --user status audiobridge`). Check your phone is on the same network, the address and port are right, and the [firewall](#firewall) allows the TCP port. Guest Wi-Fi often keeps devices apart. |
-| "The relay rejected the token" | Copy the whole line from `--show-setup` again. If you set `AUDIOBRIDGE_TOKEN` in that terminal yourself, it may differ from the one in `relay.env`. |
+| `--show-setup` is an unknown option | The installed relay is an old copy. Run the installer from a newer SoundRipple folder, with your usual options. |
+| The app times out or cannot reach the relay | Check the relay is running (`systemctl status soundripple`, or `systemctl --user status soundripple`). Check your phone is on the same network, the address and port are right, and the [firewall](#firewall) allows the TCP port. Guest Wi-Fi often keeps devices apart. |
+| "The relay rejected the token" | Copy the whole line from `--show-setup` again. If you set `SOUNDRIPPLE_TOKEN` in that terminal yourself, it may differ from the one in `relay.env`. |
 | The app says the speaker was not found, or the relay found none of the chosen speakers | Choose speakers in the app, or install with `--target`. Check the name with `--list`. |
 | A speaker is missing from the list | Check it is on and on the same network. Wait a few seconds and open the speaker list again. |
 | It connects but there is no sound | Check the firewall allows UDP from the speakers. An Apple TV may need [pairing](#apple-tv-and-pairing). On Android, some apps do not let their sound be captured. |
@@ -215,4 +215,4 @@ With a `--user` install: `journalctl --user -u audiobridge -f`. Press Ctrl+C to 
 
 ## License
 
-AudioBridge is under the Apache License 2.0, see [LICENSE](../LICENSE).
+SoundRipple is under the Apache License 2.0, see [LICENSE](../LICENSE).

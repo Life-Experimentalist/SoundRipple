@@ -64,7 +64,7 @@ def test_the_menu_starts_and_stops_with_the_saved_settings(tmp_path):
         t = menu_of(a)
         assert lines(t) == [("Not casting", False, False), ("Start casting", True, False),
                             ("Kitchen", True, True), ("Bed && Bath", True, False),
-                            ("Open AudioBridge", True, False), ("Quit", True, False)]
+                            ("Open SoundRipple", True, False), ("Quit", True, False)]
         t._menu.Items[1].PerformClick()
         assert wait_until(lambda: a.get_status()["state"] == "streaming")
         assert r.connections[0]["query"]["target"] == ["Kitchen"]
@@ -124,7 +124,7 @@ def test_reading_for_the_tray_leaves_the_page_status_alone(tmp_path):
 
 
 def test_tooltip_fits_what_windows_allows():
-    assert tray.tooltip("Not casting") == "AudioBridge: Not casting"
+    assert tray.tooltip("Not casting") == "SoundRipple: Not casting"
     long = tray.tooltip("Streaming to " + "a very long speaker name, " * 5)
     assert len(long) == tray.TOOLTIP_LIMIT and long.endswith("...")
 

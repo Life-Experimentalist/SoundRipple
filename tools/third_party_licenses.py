@@ -197,14 +197,14 @@ version 2.1 or later:
 Their copyright notices and the LGPL text are further down. You may replace any of
 these libraries with a modified version that works with this program, and you may
 modify the program for your own use for that purpose, including reverse engineering
-needed to debug such changes. AudioBridge's own license does not limit this.
+needed to debug such changes. SoundRipple's own license does not limit this.
 
 The exe is one file made with PyInstaller. To rebuild it with a changed library you
-need the AudioBridge application source (the windows and relay folders) and its
-build script, windows/build.ps1. AudioBridge itself is under the Apache License 2.0
+need the SoundRipple application source (the windows and relay folders) and its
+build script, windows/build.ps1. SoundRipple itself is under the Apache License 2.0
 (see the LICENSE file).
 
-This file does not include the source code of AudioBridge or of these libraries."""
+This file does not include the source code of SoundRipple or of these libraries."""
 
 
 def windows(build):
@@ -364,9 +364,9 @@ def windows(build):
     index.append(("Microsoft C/C++ runtime DLLs", "", "Microsoft terms (not verified)"))
 
     head = [
-        "THIRD-PARTY LICENSES: AudioBridge for Windows (AudioBridge.exe)",
+        "THIRD-PARTY LICENSES: SoundRipple for Windows (SoundRipple.exe)",
         "",
-        "AudioBridge itself is under the Apache License 2.0 (see LICENSE). The parts below",
+        "SoundRipple itself is under the Apache License 2.0 (see LICENSE). The parts below",
         "were written by others and keep their own licenses.",
         "",
         "The list comes from the module tables of a PyInstaller build, so it covers what",
@@ -485,14 +485,14 @@ in compiled form (assets/chaquopy/app.imy).
 Its copyright notices and the LGPL text are further down. You may replace it with a
 modified version that works with this app, and you may modify the app for your own
 use for that purpose, including reverse engineering needed to debug such changes.
-AudioBridge's own license does not limit this.
+SoundRipple's own license does not limit this.
 
-To rebuild the APK with a changed zeroconf you need the AudioBridge application
+To rebuild the APK with a changed zeroconf you need the SoundRipple application
 source (the android and relay folders). Point the zeroconf address and SHA-256 in
 android/app/build.gradle at your own source archive, then build with Gradle. A
 rebuilt APK is signed with your own key, so the installed app has to be removed first.
 
-This file does not include the source code of AudioBridge or of zeroconf."""
+This file does not include the source code of SoundRipple or of zeroconf."""
 
 
 def android_python(report, cache):
@@ -678,9 +678,9 @@ def android():
     index, zeroconf = android_python(report, cache)
 
     head = [
-        "THIRD-PARTY LICENSES: AudioBridge for Android",
+        "THIRD-PARTY LICENSES: SoundRipple for Android",
         "",
-        "AudioBridge itself is under the Apache License 2.0. The parts below were",
+        "SoundRipple itself is under the Apache License 2.0. The parts below were",
         "written by others and keep their own licenses.",
         "",
         "The Java list is Gradle's releaseRuntimeClasspath for the app; versions are the",

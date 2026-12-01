@@ -1,4 +1,4 @@
-package app.audiobridge;
+package app.soundripple;
 
 import android.content.Context;
 import android.graphics.Color;

@@ -21,8 +21,8 @@
     <application
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
-        android:label="AudioBridge"
-        android:theme="@style/Theme.AudioBridge"
+        android:label="SoundRipple"
+        android:theme="@style/Theme.SoundRipple"
         android:usesCleartextTraffic="true">
 
         <activity
@@ -45,8 +45,8 @@
         <service
             android:name=".CastTile"
             android:exported="true"
-            android:icon="@drawable/ic_stat_audiobridge"
-            android:label="AudioBridge"
+            android:icon="@drawable/ic_stat_soundripple"
+            android:label="SoundRipple"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />

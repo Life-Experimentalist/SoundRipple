@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# AudioBridge relay installer. Standalone: works on any Debian or Ubuntu machine
+# SoundRipple relay installer. Standalone: works on any Debian or Ubuntu machine
 # on the same network as the HomePods (a Raspberry Pi, a mini PC, a Radxa).
 #
 # On the machine, from a copy of this repo:
 #     bash deploy/install.sh --target "Living Room" --volume 20
 #
-# It creates ~/audiobridge with its own Python venv, writes a config file with a
-# freshly generated token, and installs one systemd service called audiobridge.
+# It creates ~/soundripple with its own Python venv, writes a config file with a
+# freshly generated token, and installs one systemd service called soundripple.
 # It does not touch any other service on the machine.
 set -euo pipefail
 
@@ -31,7 +31,7 @@ TARGET_ARGS=""
 for t in "${TARGETS[@]}"; do TARGET_ARGS="$TARGET_ARGS --target \"$t\""; done
 
 SRC="$(cd "$(dirname "$0")/.." && pwd)/relay"
-DEST="$HOME/audiobridge"
+DEST="$HOME/soundripple"
 mkdir -p "$DEST"
 cp "$SRC/relay.py" "$SRC/live_pcm.py" "$SRC/pair.py" "$DEST/"
 
@@ -44,22 +44,22 @@ if [ ! -f "$DEST/relay.env" ]; then
   TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
   umask 077
   cat > "$DEST/relay.env" <<EOF
-AUDIOBRIDGE_TOKEN=$TOKEN
+SOUNDRIPPLE_TOKEN=$TOKEN
 EOF
   echo "Generated a new token in $DEST/relay.env"
 fi
 
 if [ -n "$USER_SERVICE" ]; then
-  UNIT="$HOME/.config/systemd/user/audiobridge.service"
+  UNIT="$HOME/.config/systemd/user/soundripple.service"
   mkdir -p "$(dirname "$UNIT")"
   RUN_AS="" WANTED=default.target WRITE=(tee) CTL=(systemctl --user)
 else
-  UNIT=/etc/systemd/system/audiobridge.service
+  UNIT=/etc/systemd/system/soundripple.service
   RUN_AS="User=$USER" WANTED=multi-user.target WRITE=(sudo tee) CTL=(sudo systemctl)
 fi
 "${WRITE[@]}" "$UNIT" >/dev/null <<EOF
 [Unit]
-Description=AudioBridge relay (phone and PC audio to AirPlay speakers)
+Description=SoundRipple relay (phone and PC audio to AirPlay speakers)
 After=network-online.target
 Wants=network-online.target
 
@@ -75,14 +75,14 @@ RestartSec=5
 WantedBy=$WANTED
 EOF
 "${CTL[@]}" daemon-reload
-"${CTL[@]}" enable audiobridge
-"${CTL[@]}" restart audiobridge
+"${CTL[@]}" enable soundripple
+"${CTL[@]}" restart soundripple
 if [ -n "$USER_SERVICE" ] && [ "$(loginctl show-user "$USER" -p Linger --value)" != "yes" ]; then
   echo "To keep it running after logout and reboot, run once: sudo loginctl enable-linger $USER"
 fi
 
 echo
 echo "Installed. Relay listens on port $PORT."
-echo "Token (paste into the app): $(grep AUDIOBRIDGE_TOKEN "$DEST/relay.env" | cut -d= -f2)"
+echo "Token (paste into the app): $(grep SOUNDRIPPLE_TOKEN "$DEST/relay.env" | cut -d= -f2)"
 echo "Full address lines for the app: $DEST/.venv/bin/python $DEST/relay.py --show-setup --port $PORT"
-echo "Logs: journalctl ${USER_SERVICE:+--user }-u audiobridge -f"
+echo "Logs: journalctl ${USER_SERVICE:+--user }-u soundripple -f"
