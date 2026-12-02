@@ -2,6 +2,11 @@
 
 Android and Windows are versioned separately (the Android app currently builds `versionCode`/`versionName`; the Windows app has its own `VERSION` string), so an entry says which one it's about. Entries start here, at the point this file was added; earlier history is in the git log, not reconstructed here.
 
+## Android 1.14
+
+- In This phone (no relay) mode, a speaker that needs pairing can be paired from the speaker list: tap it, type the code, long-press a paired row to forget it. Tried only with fakes in automated tests, never on a real phone or a real TV.
+- Discovery, the relay's token checks and `wss://` support were hardened: see the Windows-side relay notes in the README for the token length minimum and the wrong-token limit, both of which also apply to this mode's built-in relay code.
+
 ## Android 1.13
 
 - Renamed from AudioBridge to SoundRipple.
