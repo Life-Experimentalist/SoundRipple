@@ -64,7 +64,7 @@ public class CaptureService extends Service {
     public static final String EXTRA_CF_SECRET = "cfsecret";
     /** Capture only this app's audio; -1 means every app. */
     public static final String EXTRA_UID = "uid";
-    /** Turn the phone's own media volume down to 0 while casting, restore it afterwards. */
+    /** Mute the phone's own media stream while casting (the volume level is not changed), unmute afterwards. */
     public static final String EXTRA_MUTE = "mute";
     /** Speakers to play on, one name per line; empty means the relay's defaults. */
     public static final String EXTRA_TARGETS = "targets";
@@ -146,7 +146,7 @@ public class CaptureService extends Service {
     private String[] targets = new String[0];
     private int urlIndex = 0;
     private String cfId, cfSecret;
-    private int savedVolume = -1;
+    private volatile boolean mutedByUs = false;
     private volatile String connectedTo = "";
     /** What the relay says is wrong with the speakers; empty when all is well. */
     private volatile String speakerNotice = "";
@@ -299,8 +299,15 @@ public class CaptureService extends Service {
 
         if (intent.getBooleanExtra(EXTRA_MUTE, false)) {
             AudioManager am = getSystemService(AudioManager.class);
-            savedVolume = am.getStreamVolume(AudioManager.STREAM_MUSIC);
-            am.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0);
+            // Mute, don't touch the volume level: the slider and other apps keep their setting.
+            // If the user had it muted already, leave it that way afterwards.
+            try {
+                if (!am.isStreamMute(AudioManager.STREAM_MUSIC)) {
+                    am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0);
+                    mutedByUs = true;
+                }
+            } catch (RuntimeException ignored) {
+            }
         }
 
         running = true;
@@ -880,12 +887,15 @@ public class CaptureService extends Service {
                     olderSlept = newerSlept;
                     newerSlept = sleptSoFar();
                 }
-                // Keep the phone speaker silent: some apps and the system put the volume back.
-                if (savedVolume >= 0 && now - lastVolumeCheck > 500) {
+                // Keep the phone speaker silent: the volume keys and some apps lift the mute.
+                if (mutedByUs && now - lastVolumeCheck > 500) {
                     lastVolumeCheck = now;
                     AudioManager am = getSystemService(AudioManager.class);
-                    if (am.getStreamVolume(AudioManager.STREAM_MUSIC) != 0) {
-                        am.setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0);
+                    try {
+                        if (!am.isStreamMute(AudioManager.STREAM_MUSIC)) {
+                            am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0);
+                        }
+                    } catch (RuntimeException ignored) {
                     }
                 }
                 if (probe != null) {
@@ -969,9 +979,14 @@ public class CaptureService extends Service {
             projection = null;
             old.stop();
         }
-        if (savedVolume >= 0) {
-            getSystemService(AudioManager.class).setStreamVolume(AudioManager.STREAM_MUSIC, savedVolume, 0);
-            savedVolume = -1;
+        if (mutedByUs) {
+            // Cleared first so the capture loop stops re-muting.
+            mutedByUs = false;
+            try {
+                getSystemService(AudioManager.class)
+                        .adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0);
+            } catch (RuntimeException ignored) {
+            }
         }
         releaseLocks();
         prefs().edit().putBoolean(PREF_CASTING, false)

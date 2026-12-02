@@ -84,8 +84,8 @@ final class TourOverlay extends FrameLayout {
                                 + "speakers may drift slightly apart. If a speaker needs pairing, that is "
                                 + "done on the relay, not in this app."),
                 new Step(R.id.muteCard, "Silence this phone",
-                        "Normally the phone keeps playing the sound too. With this on, its media volume is "
-                                + "held at 0 while casting and put back when you stop. A change takes effect "
+                        "Normally the phone keeps playing the sound too. With this on, its media sound is "
+                                + "muted while casting (the volume level stays where it is) and unmuted when you stop. A change takes effect "
                                 + "the next time you start."),
                 new Step(R.id.mobileCard, "Mobile data",
                         "When this is off, sound is only sent over Wi-Fi or Ethernet that is not metered, "

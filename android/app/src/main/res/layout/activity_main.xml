@@ -303,7 +303,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="Casting copies the sound, the phone keeps playing it too. This turns the phone's media volume to 0 while casting (the speakers still get full sound) and puts it back when you stop."
+                    android:text="Casting copies the sound, the phone keeps playing it too. This mutes the phone's media sound while casting (its volume level is not changed, and the speakers still get full sound) and unmutes it when you stop. Other apps that play media on the phone are muted too."
                     android:textAppearance="?attr/textAppearanceBodySmall"
                     android:textColor="?attr/colorOnSurfaceVariant" />
             </LinearLayout>

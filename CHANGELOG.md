@@ -2,6 +2,10 @@
 
 Android and Windows are versioned separately (the Android app currently builds `versionCode`/`versionName`; the Windows app has its own `VERSION` string), so an entry says which one it's about. Entries start here, at the point this file was added; earlier history is in the git log, not reconstructed here.
 
+## Android 1.15
+
+- "Silence this phone while casting" now mutes the phone's media sound instead of setting its volume to 0, so the volume slider keeps its level. Other apps' media on the phone is still silenced while casting. Not yet tried on a phone: whether casting still gets sound while the stream is muted.
+
 ## Android 1.14
 
 - In This phone (no relay) mode, a speaker that needs pairing can be paired from the speaker list: tap it, type the code, long-press a paired row to forget it. Tried only with fakes in automated tests, never on a real phone or a real TV.
