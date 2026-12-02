@@ -155,7 +155,11 @@ Limit every rule to your home network. How to add a rule depends on which firewa
 
 ## Keep it private
 
-Do not give the relay a public web address and do not forward a port to it on your router. The connection (`ws://`) is not encrypted. To use the relay away from home, join your home network with a private VPN such as Tailscale or WireGuard. The main [README](../README.md#reaching-the-relay-from-outside) lists the options.
+Do not give the relay a public web address and do not forward a port to it on your router. The connection (`ws://`) is not encrypted.
+
+The relay protects the token in two ways. It will not start with a token shorter than 16 characters, and it refuses a source address for 5 minutes after 10 wrong tokens within a minute (even if the next one is right). Its log then shows the address and the count, never a token. If you wait out a refusal and it comes back, check what is sending the wrong token. A relay behind a proxy on the same computer reads the real address from the `CF-Connecting-IP` or `X-Forwarded-For` header, and without one all clients behind the proxy share one limit.
+
+If you do need `wss://` and have a certificate your phone trusts for the relay's name, start the relay with `--tls-cert FILE --tls-key FILE` (or set `SOUNDRIPPLE_TLS_CERT` and `SOUNDRIPPLE_TLS_KEY`). Give both or neither. Without them it serves plain `ws://`. A self-signed certificate is not trusted by the phone unless you install it there. For most homes a private VPN is simpler. To use the relay away from home, join your home network with a private VPN such as Tailscale or WireGuard. The main [README](../README.md#reaching-the-relay-from-outside) lists the options.
 
 ## Running it by hand
 
