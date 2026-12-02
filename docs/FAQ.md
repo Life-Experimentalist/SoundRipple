@@ -18,7 +18,7 @@ If they are not paired that way, one pick plays on one HomePod. Picking both sen
 
 Sometimes. Some receivers, an Apple TV for example, refuse a stream until you pair once with a code shown on the TV's screen. Whether yours asks depends on the receiver and its AirPlay settings. HomePods do not need pairing.
 
-With a relay, you pair once with `pair.py` on the relay computer (see [Apple TV and pairing](SETUP.md#apple-tv-and-pairing)). In the Android app's "This phone (no relay)" mode, a speaker that needs pairing is listed but cannot be picked yet. Finishing that is on the to-do list and is not done. Until then, use a relay for an Apple TV that asks for a code.
+With a relay, you pair once with `pair.py` on the relay computer (see [Apple TV and pairing](SETUP.md#apple-tv-and-pairing)). In the Android app's "This phone (no relay)" mode, tap a speaker that needs pairing and type the code it shows. This has only been tried with fakes in automated tests, never on a real phone or a real TV, so treat it as unconfirmed.
 
 ## What is the point of casting to an Apple TV instead of a HomePod?
 

@@ -9,7 +9,7 @@ SoundRipple plays the sound of your phone or PC on AirPlay speakers. A relay is 
 ## Do you need one?
 
 - Windows app: no, as long as the PC is on the same network as the speakers. Choose "This PC" under "Send through" (see [the Windows guide](../windows/README.md)). You can stop reading here.
-- Android app: no, if you choose "This phone (no relay)" and the phone is on the same Wi-Fi as the speakers. This mode is new and has never run on a phone, so treat it as untested. It cannot pair with a speaker that asks for a code (see the [README](../README.md)). Away from that Wi-Fi, you need a relay.
+- Android app: no, if you choose "This phone (no relay)" and the phone is on the same Wi-Fi as the speakers. This mode is new and has never run on a phone, so treat it as untested. It can pair with a speaker that asks for a code (see the [README](../README.md)), but that has only been tried with fakes, never on a real phone or TV. Away from that Wi-Fi, you need a relay.
 
 A relay is also useful when you want several devices to take turns on the same speakers, or when your PC cannot reach the speakers itself.
 
