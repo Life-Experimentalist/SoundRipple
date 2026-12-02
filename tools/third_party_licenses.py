@@ -185,6 +185,13 @@ def vendored_in_exe(folder, paths):
 
 
 APACHE = REPO / "LICENSE"
+# Texts that an installed package does not ship, copied unchanged from the upstream project into
+# tools/license_texts. Key: package name and installed version. Value: file and where it came from.
+PACKAGE_FALLBACK = {
+    ("proxy_tools", "0.1.0"): [
+        ("proxy_tools-LICENSE.txt",
+         "https://github.com/jtushman/proxy_tools, LICENSE.txt on the master branch (last change 2014)")],
+}
 LGPL_NOTICE = """\
 NOTICE ABOUT THE LGPL PARTS
 
@@ -225,11 +232,15 @@ def windows(build):
         lic, url = license_name(meta), source_url(meta)
         notes = []
         if name == "proxy_tools":
-            lic = "conflicting: package metadata says MIT, the source file says BSD"
+            lic = "BSD (the metadata says MIT, but the source file and the project's LICENSE.txt say BSD)"
             notes = ["The metadata (License field and classifier) says MIT. The docstring in",
                      "proxy_tools/__init__.py says \":license: BSD, see LICENSE for more details\" and",
                      "\":copyright: (c) 2013 by Armin Ronacher (adapted by Jonathan Tushman 2014)\".",
-                     "The package ships no LICENSE file."]
+                     "The package ships no LICENSE file. The project's GitHub repository has LICENSE.txt,",
+                     "a BSD license for Armin Ronacher (2013) and Jonathan Tushman (2014), copied below",
+                     "unchanged, including a stray text fragment at its end and its placeholder",
+                     "\"<COPYRIGHT HOLDER>\". It was taken from the master branch, not matched to the 0.1.0",
+                     "release."]
         if name == "pyinstaller":
             notes = ["Only the bootloader (the exe's start program, which contains zlib), the loader",
                      "modules and the run-time hooks are in the exe. COPYING.txt below gives their",
@@ -245,7 +256,10 @@ def windows(build):
         files = [f for f in dist_license_files(dist) if "/_vendor/" not in f]
         for rel in files:
             report.file(f"{name}: {rel}", folder / rel, f"installed package file {rel}")
-        if not files:
+        fallback = PACKAGE_FALLBACK.get((name, dist.version), [])
+        for fname, origin in fallback:
+            report.file(f"{name}: {fname}", TEXTS / fname, origin)
+        if not files and not fallback:
             report.gap(f"{name} {dist.version} license text", "the installed package ships no license file")
         if name == "certifi":
             report.add("", "certifi's cacert.pem is under the Mozilla Public License 2.0. The full MPL 2.0",
@@ -305,34 +319,61 @@ def windows(build):
         for f in files:
             report.file(f"{title.split(' (')[0]}: {f.name}", f)
 
-    index.append(("libmpdec", "4.0.0", "BSD 2-Clause (not verified)"))
-    report.section("libmpdec 4.0.0 (inside _decimal.pyd)", "License: BSD 2-Clause (not verified from a local file)",
-                   "Source: https://www.bytereef.org/mpdecimal/ (address not checked)")
-    report.gap("libmpdec license text and copyright line", "not found in the places checked")
-    report.section("Other code built into CPython (HACL*, Unicode data and similar)",
+    index.append(("libmpdec", "4.0.0", "BSD 2-Clause"))
+    report.section("libmpdec 4.0.0 (inside _decimal.pyd)", "License: BSD 2-Clause",
+                   "Source: https://www.bytereef.org/mpdecimal/ (address not checked)",
+                   "CPython 3.13.13 builds _decimal against mpdecimal-4.0.0 on Windows",
+                   "(PCbuild/get_externals.bat), the version named here. The text is COPYRIGHT.txt of that release.")
+    report.file("libmpdec 4.0.0: COPYRIGHT.txt", TEXTS / "libmpdec-4.0.0-COPYRIGHT.txt",
+                "https://github.com/python/cpython-source-deps, tag mpdecimal-4.0.0, file COPYRIGHT.txt")
+    report.section("Other code built into CPython (Unicode data, expat, zlib and similar)",
                    "CPython lists the licenses of code it incorporates in its documentation file",
-                   "Doc/license.rst. That file is not part of this Python install.")
-    report.gap("CPython 'Licenses and Acknowledgements for Incorporated Software'",
-               "includes HACL*, Unicode data and others; not covered by the installed LICENSE.txt (list not verified)")
+                   "Doc/license.rst. That file is not part of this Python install, so the section",
+                   "\"Licenses and Acknowledgements for Incorporated Software\" is copied below from the",
+                   "CPython 3.13.13 source. It is a list for all CPython builds: some entries may not apply",
+                   "to this Windows build, and its libmpdec entry is for the older 2.5.1 that CPython",
+                   "carries in its own source tree (this build uses 4.0.0, above).")
+    report.file("CPython 3.13.13 Doc/license.rst: Licenses and Acknowledgements for Incorporated Software",
+                TEXTS / "cpython-3.13.13-incorporated-software.rst",
+                "https://github.com/python/cpython, tag v3.13.13, Doc/license.rst, from that section heading to the end")
 
     report.section("NATIVE LIBRARIES INSIDE THE PYTHON PACKAGES")
     sp = dists["soxr"][1]
-    index.append(("PortAudio", "19.7.0-devel", "MIT style (not verified)"))
+    index.append(("PortAudio", "19.7.0-devel", "MIT style"))
     report.section("PortAudio V19.7.0-devel (built into _portaudiowpatch.pyd)",
-                   "License: MIT style (not verified from a local file)",
+                   "License: MIT style, with non-binding requests (Copyright (c) 1999-2006 Ross Bencina and Phil Burk)",
                    "Source: http://portaudio.com ; the PyAudioWPatch package above is built from it",
-                   "(see https://github.com/s0d3s/PyAudioWPatch/ for the exact build, not checked).")
-    report.gap("PortAudio license text", "PyAudioWPatch does not ship it; not found in the places checked")
-    report.gap("PyAudio license text", "PyAudioWPatch is derived from PyAudio (not verified); its notice is not shipped")
+                   "(see https://github.com/s0d3s/PyAudioWPatch/ for the exact build, not checked).",
+                   "The version string is from the .pyd. The text is LICENSE.txt from the portaudio_v19 folder of",
+                   "the PyAudioWPatch repository, which is the same as the LICENSE.txt in PortAudio's own repository.")
+    report.file("PortAudio: LICENSE.txt", TEXTS / "portaudio-LICENSE.txt",
+                "https://github.com/s0d3s/PyAudioWPatch, portaudio_v19/LICENSE.txt")
+    index.append(("PyAudio", "0.2.14 text", "MIT"))
+    report.section("PyAudio (the Python bindings that PyAudioWPatch is a fork of)",
+                   "License: MIT. Copyright (c) 2006 Hubert Pham.",
+                   "Source: https://people.csail.mit.edu/hubert/pyaudio/",
+                   "PyAudioWPatch's README says PyAudio is under the MIT License, but the LICENSE.txt that the",
+                   "package ships (above) is an Apache 2.0 notice for S0D3S only. The MIT text below is PyAudio's",
+                   "own LICENSE.txt from the PyAudio 0.2.14 source archive on PyPI; which PyAudio release",
+                   "PyAudioWPatch was forked from was not determined.")
+    report.file("PyAudio: LICENSE.txt", TEXTS / "PyAudio-0.2.14-LICENSE.txt",
+                "PyAudio-0.2.14.tar.gz on PyPI, file LICENSE.txt")
     index.append(("libsoxr", "0.1.3 (as named in soxr_ext.pyd)", "LGPL 2.1 or later"))
     report.section("libsoxr and PFFFT (built into soxr_ext.pyd)", "License: LGPL 2.1 or later; PFFFT has its own",
                    "Source: https://github.com/dofuuz/soxr",
                    "The texts are in the soxr package section above: COPYING.LGPL,",
                    "LICENSE-libsoxr.txt and LICENSE-PFFFT.txt.")
-    index.append(("nanobind", "version not determined", "BSD 3-Clause (not verified)"))
-    report.section("nanobind (built into soxr_ext.pyd)", "License: BSD 3-Clause (not verified from a local file)",
-                   "Source: https://github.com/wjakob/nanobind (address not checked)")
-    report.gap("nanobind license text (and its bundled robin_map)", "soxr does not ship it; not found in the places checked")
+    index.append(("nanobind", "version not determined", "BSD 3-Clause"))
+    report.section("nanobind (built into soxr_ext.pyd)", "License: BSD 3-Clause",
+                   "Source: https://github.com/wjakob/nanobind",
+                   "The nanobind release inside soxr_ext.pyd was not determined. The texts below are the",
+                   "LICENSE files from the default branches of the nanobind repository and of robin-map (the",
+                   "library nanobind carries in ext/robin_map, a git submodule). They were not compared with",
+                   "the exact releases that were built in, so a copyright year may differ.")
+    report.file("nanobind: LICENSE", TEXTS / "nanobind-LICENSE.txt",
+                "https://github.com/wjakob/nanobind, file LICENSE")
+    report.file("robin-map (inside nanobind): LICENSE", TEXTS / "robin-map-LICENSE.txt",
+                "https://github.com/Tessil/robin-map, file LICENSE")
     index.append(("miniaudio C library and stb_vorbis", "version not determined", "see miniaudio package"))
     report.section("miniaudio C library and stb_vorbis (built into _miniaudio.pyd)",
                    "Source: https://github.com/dr-soft/miniaudio/ and https://github.com/irmen/pyminiaudio",
@@ -402,22 +443,30 @@ def driverjs(report, index):
 
 
 def webview2(report, index):
-    index.append(("Microsoft WebView2 SDK files", "1.0.3856.49", "Microsoft WebView2 SDK license (not verified)"))
+    index.append(("Microsoft WebView2 SDK files", "1.0.3856.49", "BSD style (Microsoft WebView2 SDK license)"))
     report.section("Microsoft Edge WebView2 SDK 1.0.3856.49 (shipped inside pywebview)",
                    "Files: Microsoft.Web.WebView2.Core.dll, Microsoft.Web.WebView2.WinForms.dll and",
                    "WebView2Loader.dll (win-x64, win-x86, win-arm64). Copyright Microsoft Corporation",
                    "(from the files' version details).",
-                   "Source: NuGet package Microsoft.Web.WebView2 (address and package not checked).",
+                   "Source: NuGet package Microsoft.Web.WebView2 1.0.3856.49 (the version named in the",
+                   "files' details was matched to the package; the DLLs were not compared byte for byte).",
                    "The WebView2 Runtime itself is part of Windows or installed separately and is",
-                   "not in the exe.")
-    report.gap("WebView2 SDK license and NOTICE", "pywebview does not ship them; not found in the places checked")
-    index.append(("WebBrowserInterop DLLs and pywebview-android.jar", "from pywebview", "not verified"))
+                   "not in the exe.",
+                   "LICENSE.txt and NOTICE.txt below are from the root of that NuGet package. The NOTICE lists",
+                   "third-party components of the whole SDK package, so some of its entries may concern",
+                   "parts that are not among the DLLs shipped here.")
+    report.file("WebView2 SDK 1.0.3856.49: LICENSE.txt", TEXTS / "webview2-1.0.3856.49-LICENSE.txt",
+                "NuGet package Microsoft.Web.WebView2 1.0.3856.49, file LICENSE.txt")
+    report.file("WebView2 SDK 1.0.3856.49: NOTICE.txt", TEXTS / "webview2-1.0.3856.49-NOTICE.txt",
+                "NuGet package Microsoft.Web.WebView2 1.0.3856.49, file NOTICE.txt")
+    index.append(("WebBrowserInterop DLLs and pywebview-android.jar", "from pywebview", "BSD 3-Clause (pywebview's)"))
     report.section("WebBrowserInterop.x64.dll, WebBrowserInterop.x86.dll, pywebview-android.jar",
                    "These come inside the pywebview package. The DLLs carry no name or copyright",
                    "details. The jar holds com.pywebview classes.",
-                   "Source: https://github.com/r0x0r/pywebview (that they are built from it is not verified).")
-    report.gap("separate license statement for WebBrowserInterop DLLs and pywebview-android.jar",
-               "none shipped; assumed to fall under pywebview's license, not verified")
+                   "Source: https://github.com/r0x0r/pywebview, folders interop/mshtml (WebBrowserInterop.cs and",
+                   "project) and interop/android (the com.pywebview Java classes), tag 6.2.1. Neither folder has a",
+                   "license file of its own, so pywebview's own LICENSE (BSD 3-Clause, above)",
+                   "covers them. The binaries were not rebuilt or compared with those sources.")
 
 
 def rust(report, index, dists):
@@ -470,11 +519,20 @@ def rust(report, index, dists):
         for f in files:
             note = "" if folder.name == f"{name}-{ver}" else f" (taken from the crate {folder.name}, not this exact one)"
             report.file(f"{name} {ver}: {f.name}{note}", f)
-    report.section("Rust standard library (linked into both files above)", "License: MIT or Apache 2.0 (not verified "
-                   "from a local file); Apache 2.0 chosen, text above.",
-                   "Source: https://github.com/rust-lang/rust (address not checked)")
-    report.gap("Rust standard library copyright notices", "the toolchain versions used for these wheels were not "
-               "determined, so no notices were copied")
+    report.section("Rust standard library (linked into both files above)", "License: MIT or Apache 2.0; "
+                   "Apache 2.0 chosen, text above. Copyright (c) The Rust Project Contributors.",
+                   "Source: https://github.com/rust-lang/rust",
+                   "The compiler is named by the /rustc/<commit>/ paths inside the two files: cryptography's",
+                   "_rust.pyd was built with rustc 1.98.1 (commit 48a229ce) and pydantic_core's .pyd with rustc",
+                   "1.100.0 (commit 0ef1bc38). The Rust project's COPYRIGHT and LICENSE-MIT files are identical",
+                   "in both of those releases and are copied below.")
+    report.file("Rust 1.98.1 and 1.100.0: COPYRIGHT", TEXTS / "rust-COPYRIGHT.txt",
+                "https://github.com/rust-lang/rust, file COPYRIGHT at tags 1.98.1 and 1.100.0")
+    report.file("Rust 1.98.1 and 1.100.0: LICENSE-MIT", TEXTS / "rust-LICENSE-MIT.txt",
+                "https://github.com/rust-lang/rust, file LICENSE-MIT at tags 1.98.1 and 1.100.0")
+    report.gap("Rust standard library third-party notices", "the standard library also contains and links code "
+               "from other crates (for example hashbrown, gimli, miniz_oxide); their notices are in "
+               "COPYRIGHT-library.html, which ships with the Rust toolchain and was not copied for these two builds")
 
 
 ANDROID_LGPL_NOTICE = """\
