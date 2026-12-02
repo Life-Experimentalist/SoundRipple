@@ -1056,6 +1056,7 @@ def test_bad_token_counter():
     assert counter.refused("1.2.3.4") and not counter.refused("5.6.7.8")
     now[0] += r.BadTokens.COOLDOWN_S - 1
     assert counter.refused("1.2.3.4")
+    counter.miss("1.2.3.4")  # more wrong tokens while refused do not push the end out
     now[0] += 2
     assert not counter.refused("1.2.3.4") and "1.2.3.4" not in counter.misses
     # Misses spread over more than the window never add up.
