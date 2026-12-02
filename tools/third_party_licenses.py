@@ -23,6 +23,7 @@ HOME = Path.home()
 JDK = Path(os.environ.get("JAVA_HOME", "C:/Program Files/Eclipse Adoptium/jdk-17.0.18.8-hotspot"))
 GIT = Path("C:/Program Files/Git/mingw64/share/licenses")
 CARGO = HOME / ".cargo/registry/src"
+TEXTS = REPO / "tools/license_texts"
 GRADLE = Path("C:/Android/gradle-8.9/bin/gradle.bat")
 RULE = "=" * 78
 
@@ -80,8 +81,12 @@ def shown(path):
 
 
 def crate_dir(name, version):
-    """A local copy of a Rust crate: this version if present, else another one."""
-    exact = glob.glob(f"{CARGO.as_posix()}/*/{name}-{version}")
+    """A local copy of a Rust crate: this version if present, else another one.
+
+    tools/license_texts/crates/NAME-VERSION holds the license files of crates that the local
+    cargo cache lacks, copied unchanged from the crate's own .crate archive on crates.io
+    (https://static.crates.io/crates/NAME/NAME-VERSION.crate)."""
+    exact = glob.glob(f"{CARGO.as_posix()}/*/{name}-{version}") or glob.glob(f"{(TEXTS / 'crates').as_posix()}/{name}-{version}")
     other = sorted(glob.glob(f"{CARGO.as_posix()}/*/{name}-[0-9]*"))
     found = exact or other[-1:]
     return Path(found[0]) if found else None
