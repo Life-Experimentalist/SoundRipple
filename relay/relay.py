@@ -415,6 +415,13 @@ class BadTokens:
             self.misses.pop(next(iter(self.misses)))
 
 
+def setup_link(token, routes, port, secure=False):
+    """One soundripple://setup link carrying the token and every address, for an app to import.
+    It holds the token, so it is only ever printed to a terminal (see show_setup)."""
+    hosts = "".join(f"&host={quote(address + ':' + str(port), safe='')}" for _, address in routes)
+    return f"soundripple://setup?v=1&token={quote(token, safe='')}&tls={int(secure)}{hosts}"
+
+
 def show_setup(token, routes, port, out, secure=False):
     """Print the address lines to paste into an app. They hold the token, so they go
     only to a terminal window: never to a service log, a pipe or a file."""
@@ -431,7 +438,9 @@ def show_setup(token, routes, port, out, secure=False):
           file=out)
     for number, (label, address) in enumerate(routes, 1):
         print(f"  {number}. {address}  {label}", file=out)
-    print('Copy all the lines below into "Relay addresses". The apps try them from the top.\n', file=out)
+    print("Apps that import a setup link (paste it into the app) can use this one line instead:", file=out)
+    print(setup_link(token, routes, port, secure), file=out)
+    print('Or copy all the lines below into "Relay addresses". The apps try them from the top.\n', file=out)
     # Nothing but address lines from here on, so the whole block can be pasted into an app.
     for _, address in routes:
         print(f"{'wss' if secure else 'ws'}://{address}:{port}/?token={quote(token, safe='')}", file=out)

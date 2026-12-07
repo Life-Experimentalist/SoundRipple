@@ -1110,6 +1110,12 @@ def test_show_setup():
         "ws://10.0.0.5:9000/?token=fake%26a%20b%2Bc", "ws://100.64.0.7:9000/?token=fake%26a%20b%2Bc"], lines
     assert "  2. 100.64.0.7  Tailscale" in lines and lines[-3] == "", lines
     assert parse_qs(urlsplit(lines[-1]).query)["token"] == ["fake&a b+c"], "the relay must read it back"
+    link = [line for line in lines if line.startswith("soundripple://")]
+    assert len(link) == 1 and lines.index(link[0]) < lines.index("ws://10.0.0.5:9000/?token=fake%26a%20b%2Bc")
+    setup = parse_qs(urlsplit(link[0]).query)
+    assert setup == {"v": ["1"], "token": ["fake&a b+c"], "tls": ["0"],
+                     "host": ["10.0.0.5:9000", "100.64.0.7:9000"]}, setup
+    assert "tls=1" in r.setup_link("t" * 16, [("Home", "10.0.0.5")], 8765, secure=True)
     one = [("Home", "10.0.0.5")]
     log_file = io.StringIO()  # a service log, a pipe or a file is not a terminal
     assert "fake-token" not in refusal("fake-token", one, 9000, log_file) and not log_file.getvalue()
