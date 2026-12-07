@@ -1,5 +1,7 @@
 # secrets
 credentials.json
+known_speakers.json
+known_speakers.json.tmp
 relay.env
 tunnel.json
 cloudflared.yml

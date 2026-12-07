@@ -462,6 +462,8 @@ class Relay:
     KEEP_S = 600           # a speaker no scan finds stays known this long
     ASK_S = 2              # wait for a missed speaker to answer when asked at its own address
     REFRESH_S = 90         # background rescan interval, keeps the known speakers current
+    SEARCH_S = 15          # rescan interval while a wanted speaker is still missing
+    REMIND_S = 600         # how often the log repeats that a wanted speaker is still missing
     # Scans may disturb the audio, so space them out while a speaker session is open.
     # Stays well under KEEP_S, so one missed scan after a long cast drops nobody.
     STREAMING_REFRESH_S = 300
@@ -471,7 +473,8 @@ class Relay:
     BROWSE_WARM_S = 1.5    # a new browser listens this long before the first scan reads it
     BROWSE_SCAN_S = 2      # longest a scan from the browser waits for a speaker that is slow to answer
 
-    def __init__(self, default_targets, token, volume=None, credentials=None, udp_ports=None, browse=False):
+    def __init__(self, default_targets, token, volume=None, credentials=None, udp_ports=None, browse=False,
+                 known_file=None):
         # With browse, a zeroconf browser stays open between scans, so a scan reads what it
         # has already heard instead of listening for five seconds every time.
         self.browse = browse
@@ -496,6 +499,11 @@ class Relay:
         self.devices = []    # pyatv configs known now
         self.scanned_at = 0.0
         self.scan_lock = asyncio.Lock()
+        # Addresses of speakers found before, kept in a file so a restart can ask them directly.
+        self.known_file = known_file
+        self.known = load_known(known_file)  # device id -> {"name", "address"}
+        self.missing_since = None            # loop time a wanted speaker went missing, or None
+        self.reminded_at = 0.0
 
     async def scan(self, force=False):
         async with self.scan_lock:
@@ -517,6 +525,7 @@ class Relay:
             self.seen = {i: (d, at) for i, (d, at) in self.seen.items() if at == now or now - at < self.KEEP_S}
             self.devices = [d for d, _ in self.seen.values()]
             self.scanned_at = now
+            self._remember(found)
             log.info("Found %d AirPlay receivers (%d by asking directly): %s", len(found), len(asked),
                      ", ".join(d.name for d in found))
             return self.devices
@@ -556,11 +565,17 @@ class Relay:
 
     async def _ask_missed(self, loop, found):
         """Network-wide (multicast) discovery often misses a speaker that still answers
-        when asked at its own address, so ask the known ones it just missed."""
+        when asked at its own address, so ask the known ones it just missed. After a
+        restart nothing has been seen yet, so the addresses saved from earlier runs are
+        asked too, but only while a wanted speaker is still missing: asking an address
+        that has left the network keeps knocking on it until it expires."""
         answered = {d.identifier for d in found}
         now = time.monotonic()
-        hosts = sorted({str(d.address) for i, (d, at) in self.seen.items()
-                        if i not in answered and now - at < self.KEEP_S})
+        hosts = {str(d.address) for i, (d, at) in self.seen.items()
+                 if i not in answered and now - at < self.KEEP_S}
+        if self._wanted_missing(found + self.devices):
+            hosts |= {k["address"] for i, k in self.known.items() if i not in answered and i not in self.seen}
+        hosts = sorted(hosts)
         if not hosts:  # pyatv would treat an empty list as another network-wide scan
             return []
         try:
@@ -570,10 +585,31 @@ class Relay:
             return []
         return [d for d in replies if d.identifier not in answered]
 
-    def _match(self, wanted):
+    def _wanted_missing(self, devices):
+        """Whether a speaker the relay is meant to play on is not among these devices. With no
+        --target, any speaker will do, so only an empty list counts as missing."""
+        if not self.default_targets:
+            return not devices
+        return any(self._match(w, devices) is None for w in self.default_targets)
+
+    def _remember(self, found):
+        """Save the addresses of the speakers just found, if any changed."""
+        changed = False
+        for d in found:
+            entry = {"name": d.name, "address": str(d.address)}
+            if self.known.get(d.identifier) != entry:
+                self.known[d.identifier] = entry
+                changed = True
+        if changed and self.known_file:
+            try:
+                save_known(self.known_file, self.known)
+            except OSError as ex:
+                log.warning("Could not save the speaker addresses (%s)", ex)
+
+    def _match(self, wanted, devices=None):
         """A device by name (any case), IP address or identifier."""
         w = wanted.strip().lower()
-        for d in self.devices:
+        for d in self.devices if devices is None else devices:
             ids = [d.identifier.lower()] + [i.lower() for i in d.all_identifiers]
             if w == d.name.lower() or w == str(d.address) or w in ids:
                 return d
@@ -846,10 +882,12 @@ class Relay:
                 await self._tell(client)
 
     async def refresher(self):
-        """Discovery misses speakers now and then, so keep looking while idle too."""
+        """Discovery misses speakers now and then, so keep looking while idle too. While a
+        wanted speaker is still missing, look more often and say so in the log."""
         warm_up = self.RESCANS  # quick scans first, so the speaker list is full soon after a start
         while True:
-            await asyncio.sleep(0 if warm_up > 0 else self.REFRESH_S)
+            missing = self._wanted_missing(self.devices)
+            await asyncio.sleep(0 if warm_up > 0 else self.SEARCH_S if missing else self.REFRESH_S)
             warm_up -= 1
             if self.slots and time.monotonic() - self.scanned_at < self.STREAMING_REFRESH_S:
                 continue
@@ -857,6 +895,25 @@ class Relay:
                 await self.scan(force=True)
             except Exception:
                 log.exception("Background scan failed")
+            self._report_search()
+
+    def _report_search(self):
+        """Log when a wanted speaker goes missing or comes back, and now and then while it stays missing."""
+        now = time.monotonic()
+        if not self._wanted_missing(self.devices):
+            if self.missing_since is not None:
+                log.info("Found the speakers again after %d s", now - self.missing_since)
+            self.missing_since = None
+            return
+        if self.missing_since is None:
+            self.missing_since = self.reminded_at = now
+            log.warning("No AirPlay receiver found for %s. Still looking every %d s. Check that the speaker "
+                        "is on and on the same network as this computer.",
+                        ", ".join(self.default_targets) or "this relay", self.SEARCH_S)
+        elif now - self.reminded_at >= self.REMIND_S:
+            self.reminded_at = now
+            log.warning("Still no AirPlay receiver for %s after %d s",
+                        ", ".join(self.default_targets) or "this relay", now - self.missing_since)
 
     def _set_delay(self, client, delay_ms):
         """A running session cannot change its delay, so start the client's sessions again.
@@ -964,6 +1021,34 @@ def load_credentials(path):
         return {}
 
 
+def load_known(path):
+    """Speaker addresses saved by an earlier run: device id -> {"name", "address"}. A missing,
+    unreadable or malformed file means none, and entries that are not usable are skipped."""
+    if not path:
+        return {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError, RecursionError):
+        return {}
+    known = {}
+    for ident, entry in (data.items() if isinstance(data, dict) else ()):
+        try:
+            address = str(ipaddress.ip_address(entry["address"]))
+            known[str(ident)] = {"name": str(entry.get("name", "")), "address": address}
+        except (KeyError, TypeError, ValueError, AttributeError):
+            pass
+    return known
+
+
+def save_known(path, known):
+    """Write the saved speaker addresses in one step, so a crash cannot leave half a file."""
+    temp = path + ".tmp"
+    with open(temp, "w", encoding="utf-8") as f:
+        json.dump(known, f, indent=1)
+    os.replace(temp, path)
+
+
 async def list_devices():
     found = _speakers(await pyatv.scan(asyncio.get_running_loop(), timeout=5))
     if not found:
@@ -1056,9 +1141,13 @@ async def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     asyncio.get_running_loop().set_exception_handler(quiet_unreachable)
     live_pcm.enable(args.latency_ms, args.buffer_ms, args.prebuffer_ms)
+    known_file = os.path.join(os.path.dirname(os.path.abspath(args.credentials)), "known_speakers.json")
     relay = Relay(args.target, args.token, args.volume, load_credentials(args.credentials), args.udp_ports,
-                  browse=True)
-    await relay.scan()
+                  browse=True, known_file=known_file)
+    try:
+        await relay.scan()
+    except Exception:
+        log.exception("The first search for speakers failed, the relay keeps searching")
     adverts = []
 
     def listening(port):

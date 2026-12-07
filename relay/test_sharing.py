@@ -407,6 +407,7 @@ async def test_fewer_scans_while_streaming():
     """The background scan runs often while idle and rarely while a speaker session is open."""
     relay = r.Relay([], "tok")
     relay.RESCANS, relay.REFRESH_S = 0, 0.01
+    relay.devices = [receiver("A")]  # something is found, so this is the idle rate
     scans = []
 
     async def fake_scan(force=False):
@@ -430,6 +431,123 @@ async def test_fewer_scans_while_streaming():
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_known_speakers_survive_a_restart():
+    """After a restart a speaker the network-wide scan misses is asked at its saved address."""
+    a, b = receiver("A"), receiver("B")
+    reachable = {a.address: a, b.address: b}
+    multicast, asked = [b], []
+
+    async def fake_scan(loop, timeout, hosts=None):
+        if hosts is None:
+            return list(multicast)
+        asked.append(hosts)
+        return [reachable[h] for h in hosts if h in reachable]
+
+    real, r.pyatv.scan = r.pyatv.scan, fake_scan
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "known_speakers.json")
+            first = r.Relay(["A"], "tok", known_file=path)
+            multicast[:] = [a, b]
+            await first.scan(force=True)
+            assert sorted(r.load_known(path)) == ["a", "b"] and asked == [], (r.load_known(path), asked)
+
+            multicast[:] = [b]  # a restart: A is missed by the scan and nothing has been seen yet
+            second = r.Relay(["A"], "tok", known_file=path)
+            await second.scan(force=True)
+            assert sorted(d.name for d in second.devices) == ["A", "B"], second.devices
+            assert asked == [[a.address, b.address]] or asked == [[a.address]], asked
+
+            # With every wanted speaker in the scan, the saved addresses are left alone.
+            asked.clear()
+            multicast[:] = [a, b]
+            third = r.Relay(["A"], "tok", known_file=path)
+            await third.scan(force=True)
+            assert asked == [], asked
+
+            # A relay with no file never writes one and never asks anyone.
+            asked.clear()
+            multicast[:] = [b]
+            plain = r.Relay(["A"], "tok")
+            await plain.scan(force=True)
+            assert asked == [] and [d.name for d in plain.devices] == ["B"], (asked, plain.devices)
+
+            # A bad file means no saved addresses, and the relay still works.
+            for text in ("", "not json", "[1, 2]", '{"a": 5, "b": {"address": "nope"}, "c": {"address": "10.0.0.9"}}'):
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(text)
+                known = r.load_known(path)
+                assert set(known) <= {"c"}, (text, known)
+            assert r.load_known(os.path.join(folder, "missing.json")) == {}
+            assert r.load_known(None) == {}
+
+            # An unwritable place is logged, not raised.
+            blocked = os.path.join(folder, "folder")
+            os.mkdir(blocked)
+            stuck = r.Relay(["A"], "tok", known_file=blocked)
+            multicast[:] = [a, b]
+            await stuck.scan(force=True)
+            assert [d.name for d in stuck.devices] == ["A", "B"]
+    finally:
+        r.pyatv.scan = real
+
+
+class Records(logging.Handler):
+    def __init__(self):
+        super().__init__()
+        self.lines = []
+
+    def emit(self, record):
+        self.lines.append((record.levelno, record.getMessage()))
+
+
+async def test_keeps_searching_until_found():
+    """With a wanted speaker missing the relay rescans quickly, says so once, and says when it is back."""
+    relay = r.Relay(["Den"], "tok")
+    relay.RESCANS, relay.SEARCH_S, relay.REFRESH_S = 0, 0.01, 30
+    scans = []
+    outcomes = [OSError("network down"), None, None, "found"]
+
+    async def fake_scan(force=False):
+        scans.append(force)
+        outcome = outcomes.pop(0) if outcomes else "found"
+        if isinstance(outcome, Exception):
+            raise outcome
+        if outcome == "found":
+            relay.devices = [receiver("Den", "10.0.0.7")]
+
+    relay.scan = fake_scan
+    records = Records()
+    logging.getLogger("relay").addHandler(records)
+    logging.getLogger("relay").setLevel(logging.INFO)
+    task = asyncio.create_task(relay.refresher())
+    try:
+        await asyncio.sleep(0.5)
+        assert len(scans) >= 4 and not outcomes, scans
+        assert not task.done(), "a failed scan must not end the search"
+        warnings = [m for level, m in records.lines if level == logging.WARNING and "No AirPlay receiver" in m]
+        assert len(warnings) == 1 and "Den" in warnings[0], records.lines
+        assert any("Found the speakers again" in m for _, m in records.lines), records.lines
+        assert relay.missing_since is None
+        count = len(scans)
+        await asyncio.sleep(0.2)  # found: back to the slow rate
+        assert len(scans) == count, (count, len(scans))
+    finally:
+        logging.getLogger("relay").removeHandler(records)
+        logging.getLogger("relay").setLevel(logging.NOTSET)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+def test_wanted_missing():
+    relay = r.Relay(["Den", "10.0.0.5"], "tok")
+    assert relay._wanted_missing([])
+    assert relay._wanted_missing([receiver("Den", "10.0.0.7")])
+    assert not relay._wanted_missing([receiver("Den", "10.0.0.7"), receiver("Other", "10.0.0.5")])
+    anything = r.Relay([], "tok")  # no --target: any speaker will do
+    assert anything._wanted_missing([]) and not anything._wanted_missing([receiver("A")])
 
 
 def test_quiet_unreachable():
@@ -1399,6 +1517,9 @@ async def main():
     await test_scan_miss()
     await test_asks_missed_speakers_directly()
     await test_fewer_scans_while_streaming()
+    await test_known_speakers_survive_a_restart()
+    await test_keeps_searching_until_found()
+    test_wanted_missing()
     test_quiet_unreachable()
     await test_reachable_only_after_speaker_accepts()
     await test_udp_ports()
