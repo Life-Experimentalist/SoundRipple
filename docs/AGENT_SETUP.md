@@ -62,4 +62,4 @@ Start by asking what the app shows, what device I am casting from, and whether I
 
 The apps can find a relay by the name `soundripple`, by its announcement at home and, on Windows, through Tailscale or another VPN network. They still need the token once, from the setup link. [What the apps can find by themselves](SETUP.md#what-the-apps-can-find-by-themselves) has the details.
 
-For use away from home, the agent will suggest a private VPN you already use, such as Tailscale, Headscale, WireGuard, ZeroTier or a Cloudflare WARP private network. The VPN addresses the setup command lists have not been tried from a phone yet, so the agent should have you check each one on the phone with the test in [Check that the address works](SETUP.md#check-that-the-address-works).
+For use away from home, the agent will suggest a private VPN you already use, such as Tailscale, Headscale, WireGuard, ZeroTier or a Cloudflare WARP private network. A typed VPN address has worked from a phone on one VPN. The other VPNs have not been tried. The agent should have you check each address on the phone with the test in [Check that the address works](SETUP.md#check-that-the-address-works).

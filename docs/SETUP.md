@@ -111,7 +111,7 @@ ssh -t USER@RELAY_ADDRESS "cd ~/soundripple && .venv/bin/python relay.py --show-
 
 ## Away from home: which address to use
 
-The token is the same everywhere. Only the address changes: it has to be an address of the relay computer that your phone or PC can reach from where it is right now. `--show-setup` lists the VPN addresses it finds on the relay computer. These VPN lines have not been tried from a phone yet.
+The token is the same everywhere. Only the address changes: it has to be an address of the relay computer that your phone or PC can reach from where it is right now. `--show-setup` lists the VPN addresses it finds on the relay computer. A typed VPN address has worked from a phone on one VPN. The other VPNs have not been tried.
 
 | How you get home | Address to use | Where to find it if it is not listed |
 |---|---|---|
@@ -124,9 +124,9 @@ A line you add yourself looks like `ws://ADDRESS:8765/?token=YOUR_TOKEN`. Put it
 
 ### What the apps can find by themselves
 
-Both apps look for a relay under the name `soundripple` and in the relay's announcement on the home network. The Windows app also asks a local Tailscale or Headscale client for its devices, and looks through the small network of another VPN such as WireGuard or ZeroTier. If you name the relay computer `soundripple` in Tailscale or Headscale (MagicDNS), the phone can find it there too.
+Both apps look for a relay under the name `soundripple` and in the relay's announcement on the home network. The Windows app also asks a local Tailscale or Headscale client for its devices, and looks through the small network of another VPN adapter. If you name the relay computer `soundripple` in Tailscale or Headscale (MagicDNS), the phone can find it there too.
 
-Finding a relay gives the app its address, never your token. The app sends the token only after the relay proves it holds the same one. For a first setup, paste the `soundripple://setup` link that `--show-setup` prints: it carries the addresses and the token. This search has not been tried from a phone over a VPN, so keep the address lines as the fallback. If you reach the relay by another name, start it with `--allowed-host NAME`.
+Finding a relay gives the app its address, never your token. The app sends the token only after the relay proves it holds the same one. For a first setup, paste the `soundripple://setup` link that `--show-setup` prints: it carries the addresses and the token. Automatic finding has not been tried on a real phone yet, so keep the setup link or the address lines as the sure way. If you reach the relay by another name, start it with `--allowed-host NAME`.
 
 ### Cloudflare WARP
 
