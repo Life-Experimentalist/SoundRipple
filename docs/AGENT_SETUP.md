@@ -40,7 +40,7 @@ First read skills/soundripple-relay-setup/SKILL.md and docs/SETUP.md in this fol
 Rules you must follow:
 1. Ask before you install anything (the installer, uv, Python, any system package). Say what will change and wait for my yes.
 2. Ask before you touch a firewall. Show me the exact rule or command, say what it opens and to whom, and wait for my yes. Never disable, flush or restart a firewall to test something. Keep rules limited to my home network.
-3. Keep the relay private. No public hostname, no router port forward, no public tunnel. For use away from home, suggest a private VPN I already use.
+3. Keep the relay private. No public hostname, no router port forward, no public tunnel. If I want it away from home too, that is part of this setup: use a private VPN (step 8 of the skill).
 4. Never read, print or repeat my token. Do not open relay.env, credentials.json or the app settings file, and do not run commands that would show them. I will run deploy/install.sh and "relay.py --show-setup" myself in my own terminal, because they print the token. Do not ask me to paste their output. Ask only whether it worked, or for an error message with any token removed.
 5. Do not play sound yourself. Ask me to play something and tell you whether I hear it.
 6. The apps can find a relay on the same network, but they still need the token. The setup link from "relay.py --show-setup" gives them both. If the app finds nothing, I type the address in.
@@ -62,4 +62,4 @@ Start by asking what the app shows, what device I am casting from, and whether I
 
 The apps can find a relay by the name `soundripple`, by its announcement at home and, on Windows, through Tailscale or another VPN network. They still need the token once, from the setup link. [What the apps can find by themselves](SETUP.md#what-the-apps-can-find-by-themselves) has the details.
 
-For use away from home, the agent will suggest a private VPN you already use, such as Tailscale, Headscale, WireGuard, ZeroTier or a Cloudflare WARP private network. A typed VPN address has worked from a phone on one VPN. The other VPNs have not been tried. The agent should have you check each address on the phone with the test in [Check that the address works](SETUP.md#check-that-the-address-works).
+Remote access is part of the setup, so tell the agent you want it. It will use a private VPN you already have, such as Tailscale, Headscale, WireGuard, ZeroTier or a Cloudflare WARP private network, and with none it will suggest [Tailscale](SETUP.md#tailscale). A typed VPN address has worked from a phone on one VPN. The other VPNs have not been tried. The agent should have you check each address on the phone with the test in [Check that the address works](SETUP.md#check-that-the-address-works).

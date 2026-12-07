@@ -12,16 +12,17 @@ The user may not know what a terminal is. Give one step at a time, say what it d
 
 1. Ask before installing anything. That includes the installer, uv, Python and any system package. Say what will change and wait for a yes.
 2. Ask before touching a firewall. Show the exact rule or command, say what it opens and to whom, and wait for a yes. Never disable a firewall, flush its rules or restart it to test something. Keep rules limited to the home network. The same goes for restarting or changing other services.
-3. Keep the relay private. No public hostname, no router port forward, no public tunnel. For use away from home, suggest a private VPN (the README lists options). If the user asks for public access anyway, explain that the token would then be the only thing protecting the speakers, and advise against it.
+3. Keep the relay private. No public hostname, no router port forward, no public tunnel. For use away from home, use a private VPN (step 8). If the user asks for public access anyway, explain that the token would then be the only thing protecting the speakers, and advise against it.
 4. Never handle the token. Never repeat it, or any line containing it, in chat. Do not ask the user to paste it. Do not open or print `relay.env`, `credentials.json` or the app's settings file, and do not run commands that would show them.
 5. The user runs the two commands that print the token, in their own terminal, not through your tools: `deploy/install.sh` (prints it near the end) and `relay.py --show-setup`. Tell them not to paste that output back. Ask only whether it worked, or for an error message with any token removed. Do not work around the refusal that `--show-setup` gives when its output is not a terminal window.
 6. If the user pastes a token anyway, do not quote it. Tell them it is now in the chat history and how to replace it: delete `~/soundripple/relay.env`, run the installer again with the same options (it makes a new token), then update every app. For a relay started by hand, make a new token and restart it with that one.
+7. VPN and tunnel secrets are handled like the token: never read, print or ask for tunnel credential files, tunnel tokens, Cloudflare API tokens or Tailscale auth keys. Ask before installing Tailscale or cloudflared, and before any change to a VPN or Cloudflare account.
 
 ## Steps
 
 ### 1. Find out whether a relay is needed
 
-Ask what they cast from. The Windows app works without a separate relay when the PC is on the same network as the speakers: choose "This PC" under "Send through" and stop here. The Android app can also work without one ("This phone (no relay)"), on the same network as the speakers. That mode is new, playing sound from it is not confirmed, and pairing a speaker that asks for a code has only been tried with fakes, never on a real phone or TV.
+Ask what they cast from, and whether they also want to cast away from home (if so, step 8 is part of the setup). The Windows app works without a separate relay when the PC is on the same network as the speakers: choose "This PC" under "Send through" and stop here. The Android app can also work without one ("This phone (no relay)"), on the same network as the speakers. That mode is new, playing sound from it is not confirmed, and pairing a speaker that asks for a code has only been tried with fakes, never on a real phone or TV.
 
 ### 2. Find the relay computer
 
@@ -70,3 +71,9 @@ It lists what it found (home network or hotspot, then VPNs such as Tailscale, He
 Ask the user to play something and say whether they hear it. Do not play sound yourself. For problems, read the log with `journalctl -u soundripple -f` (add `--user` for a user service; without `-f`, `-n 100` shows the last lines and ends) and use the troubleshooting table in `docs/SETUP.md`.
 
 The apps can find the relay by themselves on the home network or under the name `soundripple`, but they still need the token once. The user gets both into the app by pasting the `soundripple://setup` link from `--show-setup`.
+
+### 8. Away from home
+
+Do this during setup, while the user is next to the relay and can test. Use the VPN they already have. With none, follow "Tailscale" in `docs/SETUP.md` (not yet tried with SoundRipple, so say that). With Cloudflare WARP on their own Zero Trust organisation, follow [cloudflare.md](cloudflare.md).
+
+Then, on Android, have them turn on "Allow casting on mobile data" in the app, turn Wi-Fi off, open `http://ADDRESS:8765/devices` (no token) and look for `bad token`, then cast. Do not call remote access working until they have heard sound this way.

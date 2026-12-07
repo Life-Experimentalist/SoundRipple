@@ -29,6 +29,7 @@ On the computer that will be the relay (switched on, on the same network as your
    ```
 
 4. On the phone or PC, copy the address lines into the "Relay addresses" box of the app, choose your speakers and press "Start casting".
+5. To also cast away from home, do [Away from home](#away-from-home) now, while you are still next to the relay and can test it.
 
 The rest of this page explains each step and what to do when one fails.
 
@@ -109,7 +110,31 @@ If the relay computer has no screen, run the same command from another computer 
 ssh -t USER@RELAY_ADDRESS "cd ~/soundripple && .venv/bin/python relay.py --show-setup"
 ```
 
-## Away from home: which address to use
+## Away from home
+
+Your home address only works at home. To cast over mobile data or from another network you need a private VPN between your phone or PC and the relay computer. Never open the relay to the internet instead.
+
+- **No VPN yet:** use [Tailscale](#tailscale). It is the shortest path.
+- **You already use Cloudflare WARP with your own Zero Trust organisation:** see [Cloudflare WARP](#cloudflare-warp).
+- **You already use another VPN:** keep it and use the table below.
+
+On Android, also turn on **Allow casting on mobile data** in the app. It is off by default, and without it a cast waits even when the VPN works. Then [check the address](#check-that-the-address-works) on mobile data.
+
+### Tailscale
+
+These steps have not been tried with SoundRipple by us.
+
+1. On the relay computer, install Tailscale ([official instructions](https://tailscale.com/docs/install/linux)) and sign in under the name `soundripple`, which the apps look for:
+
+   ```bash
+   curl -fsSL https://tailscale.com/install.sh | sh
+   sudo tailscale up --hostname=soundripple
+   ```
+
+2. Install the Tailscale app on your phone or PC and sign in to the same account.
+3. Run `--show-setup` again (step 3 of the short version). It now lists a Tailscale address too. Put all the address lines, or the setup link, into the app.
+
+### Which address to use
 
 The token is the same everywhere. Only the address changes: it has to be an address of the relay computer that your phone or PC can reach from where it is right now. `--show-setup` lists the VPN addresses it finds on the relay computer. A typed VPN address has worked from a phone on one VPN. The other VPNs have not been tried.
 
@@ -118,9 +143,9 @@ The token is the same everywhere. Only the address changes: it has to be an addr
 | Tailscale or Headscale | The relay computer's tailnet address or its tailnet name | `tailscale ip -4` on the relay computer |
 | WireGuard or another VPN | The home address if the VPN carries your home network, otherwise the relay computer's address inside the VPN | Your VPN settings |
 | Cloudflare WARP, with WARP also on the relay computer | The relay computer's WARP address. Your Zero Trust settings have to let your devices reach each other, and send that address through WARP | `--show-setup` |
-| Cloudflare WARP, through a tunnel at home | The private address you added as a route (see below) | Cloudflare dashboard, **Networking** > **Routes** |
+| Cloudflare WARP, through a tunnel at home | The address you added as a route, usually the home address itself (see below) | Cloudflare dashboard, **Networking** > **Routes** |
 
-A line you add yourself looks like `ws://ADDRESS:8765/?token=YOUR_TOKEN`. Put it under your home line in "Relay addresses". The app tries them from the top. The address of a tunnel route is not on the relay computer, so `--show-setup` cannot find it.
+A line you add yourself looks like `ws://ADDRESS:8765/?token=YOUR_TOKEN`. Put it under your home line in "Relay addresses". The app tries them from the top. If your tunnel route is the home address, the line you already have is the one to use. A route to an address that is not on the relay computer cannot be found by `--show-setup`.
 
 ### What the apps can find by themselves
 
@@ -130,15 +155,14 @@ Finding a relay gives the app its address, never your token. The app sends the t
 
 ### Cloudflare WARP
 
-Turning WARP on does not by itself connect your phone to your home. The steps below set up a Cloudflare Tunnel private network. Menu names change, so check Cloudflare's guide, [Connect an IP/CIDR](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/private-net/cloudflared/connect-cidr/). These steps have not been tested with SoundRipple. Do them in this order:
+Turning WARP on does not by itself connect your phone to your home. You need a Cloudflare Tunnel private network. An AI agent with access to your Cloudflare account can do it from [the recipe](../skills/soundripple-relay-setup/cloudflare.md). By hand, check menu names against Cloudflare's guide, [Connect an IP/CIDR](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/private-net/cloudflared/connect-cidr/). This has been set up once, but casting through it from a phone on mobile data is not yet confirmed. Do the steps in this order:
 
-1. Choose the address. It helps to give the relay computer a second private address just for this. Your home line then keeps going straight over your Wi-Fi, and only the second address goes through Cloudflare.
-2. In Zero Trust, add Gateway network rules that allow your own user to reach that address on the relay port only, and block everything else to it. Network rules need the Gateway proxy to be on. Do this before the route exists, because a route alone opens every port on that address to your enrolled devices.
+1. Route the relay computer's home address. The address the app already saved or found then works at home and away. The catch: on a device whose WARP profile carries that address, sound goes through Cloudflare even at home, which may add delay (turning WARP off at home avoids it). If you would rather keep home traffic direct, give the relay computer a second private address and route that one.
+2. In Zero Trust, add Gateway network rules that allow your own user to reach that address on the relay port only, and block everything else to it. Network rules need the Gateway proxy to be on. Do this before the route exists, because a route alone opens every port on that address to your enrolled devices. The block also covers other services on that address, such as SSH over WARP.
 3. Run a Cloudflare Tunnel (`cloudflared`) on a computer at home that can reach that address. Give it its own tunnel and service if the computer already runs another one. Add no public hostname.
 4. In **Networking** > **Routes**, create a Tunnel CIDR route for that one address (`/32`) through that tunnel.
-5. Make your WARP device profile send that address through WARP. By default WARP leaves the private address ranges out, so your address is probably excluded. The setting is under **Zero Trust** > **Team & Resources** > **Devices** > **Device profiles**, then **Split Tunnels**. In Exclude mode, remove the range that holds your address and add back the rest of it. In Include mode, add the address.
-
-At home with the default settings, WARP leaves your home address alone, so your home line works with WARP on or off.
+5. Make your phone's WARP device profile send that address through WARP. By default WARP leaves the private address ranges out, so your address is probably excluded. The setting is under **Zero Trust** > **Team & Resources** > **Devices** > **Device profiles**, then **Split Tunnels**. In Exclude mode, remove the range that holds your address and add back the rest of it. In Include mode, add the address.
+6. Turn WARP off and on again on the phone so it picks up the change.
 
 ### Check that the address works
 

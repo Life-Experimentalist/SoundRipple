@@ -100,6 +100,7 @@ echo
 echo "Installed. Relay listens on port $PORT."
 echo "Token (paste into the app): $(grep SOUNDRIPPLE_TOKEN "$DEST/relay.env" | cut -d= -f2)"
 echo "Full address lines for the app: $DEST/.venv/bin/python $DEST/relay.py --show-setup --port $PORT"
+echo "Away from home: see 'Away from home' in docs/SETUP.md"
 echo "Logs: journalctl ${USER_SERVICE:+--user }-u soundripple -f"
 exit 0
 }
