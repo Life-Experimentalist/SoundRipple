@@ -189,8 +189,8 @@ footer p{margin:0 0 .4rem;max-width:46ch}
 @media (max-width:52rem){
   .way,.ledger,.steps,.dark .cols{grid-template-columns:minmax(0,1fr)}
   .dark .cols>div:first-child{grid-column:1}
-  .dark .field{left:50%;top:-40vw;transform:translateX(-50%);width:150vw}
-  .dark .field use{opacity:.4}
+  .dark .field{left:50%;top:-92vw;transform:translateX(-50%);width:150vw}
+  .dark .field use{opacity:.22}
   .path{font-size:.74rem}
   .node{min-width:2.6rem}
   .node svg{width:2.3rem;height:2.3rem}
@@ -297,7 +297,7 @@ footer p{margin:0 0 .4rem;max-width:46ch}
         <div>
           <h3>Phone or PC, through a relay</h3>
           <p class="who">A relay is a small Python program on a machine that stays on at home: a Raspberry Pi, a mini PC, a NAS, or a PC. Your devices send it audio and it talks AirPlay to the speakers. Several phones and PCs can share one relay, and it decides who plays on each speaker. This is the setup for casting from outside your home.</p>
-          <p class="verdict"><span class="mark solid" aria-hidden="true"></span><span>Tried on real HomePods with an Android phone, and the sound came out clean. Reaching the relay from outside the home over a VPN has not been tried from a phone yet.</span></p>
+          <p class="verdict"><span class="mark solid" aria-hidden="true"></span><span>Tried on real HomePods with an Android phone, and the sound came out clean. A phone has also reached the relay over a VPN.</span></p>
           <p class="links"><a target="_blank" rel="noopener" href="https://github.com/example/soundripple/blob/main/docs/SETUP.md">Set up a relay</a><a target="_blank" rel="noopener" href="https://github.com/example/soundripple/blob/main/docs/AGENT_SETUP.md">Have an AI agent do it</a></p>
         </div>
         <div class="path" role="img" aria-label="Your phone or PC, anywhere, sends audio over your own VPN to the relay at home. The relay sends AirPlay to the speaker, inside your home network.">
@@ -330,7 +330,7 @@ footer p{margin:0 0 .4rem;max-width:46ch}
           <li>The connection is plain <code>ws://</code> unless you give the relay a certificate. Over a VPN the VPN encrypts it. On your home network, someone who can watch it can read the token.</li>
           <li>The apps take several relay addresses and try them in order, home address first, so the same setup works on every network you use.</li>
         </ul>
-        <p class="caveat">The VPN routes are written up in the docs. None has been tried from a phone yet, and the Cloudflare WARP route has not been tested with SoundRipple at all. Android runs one VPN at a time, so pick the one your phone can keep on.</p>
+        <p class="caveat">The VPN routes are written up in the docs. A phone has been tried over one VPN, but the other routes, including Cloudflare WARP, have not been tested with SoundRipple. Android runs one VPN at a time, so pick the one your phone can keep on.</p>
         <p><a target="_blank" rel="noopener" href="https://github.com/example/soundripple#reaching-the-relay-from-outside">Read how to reach a relay from outside</a></p>
       </div>
     </div>
@@ -347,6 +347,7 @@ footer p{margin:0 0 .4rem;max-width:46ch}
         <ul>
           <li><span class="mark solid" aria-hidden="true"></span><span>An Android phone casting through a relay to HomePods, after the delay was tuned.</span></li>
           <li><span class="mark solid" aria-hidden="true"></span><span>Sound from the Android app straight to a speaker, without a relay. The maker uses it regularly.</span></li>
+          <li><span class="mark solid" aria-hidden="true"></span><span>An Android phone reaching the relay over a VPN.</span></li>
           <li><span class="mark solid" aria-hidden="true"></span><span>Several speakers playing at the same time from one cast.</span></li>
           <li><span class="mark solid" aria-hidden="true"></span><span>A relay behind a firewall with a HomePod: with only the TCP port open the speaker never answered, and the stream started once a UDP port range was allowed too.</span></li>
           <li><span class="mark solid" aria-hidden="true"></span><span>"Silence this phone" while casting: with the phone's media stream muted, the capture still got the sound and a HomePod played it. Checked from an Android emulator, not on a real phone.</span></li>
@@ -357,7 +358,7 @@ footer p{margin:0 0 .4rem;max-width:46ch}
         <ul>
           <li><span class="mark open" aria-hidden="true"></span><span>Pairing an Apple TV from the phone app. Tried only with fakes in tests, never on a real phone or TV.</span></li>
           <li><span class="mark open" aria-hidden="true"></span><span>The Windows app by ear, in either mode.</span></li>
-          <li><span class="mark open" aria-hidden="true"></span><span>Reaching a relay from a phone over Tailscale, WireGuard or WARP.</span></li>
+          <li><span class="mark open" aria-hidden="true"></span><span>Reaching a relay from a phone over the VPN routes other than the one that was tried, such as WARP.</span></li>
           <li><span class="mark open" aria-hidden="true"></span><span>Two real devices taking turns on one relay. Tested with fakes only.</span></li>
           <li><span class="mark open" aria-hidden="true"></span><span>The Android mobile data limit, a stereo pair of two HomePods, a Mac as a receiver, and delays under 200 ms.</span></li>
         </ul>
