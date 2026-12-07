@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SoundRipple: play Android and Windows audio on HomePod</title>
+<meta name="description" content="Free, open source Android and Windows apps that play your phone or PC sound on HomePod and other AirPlay speakers, directly or through a relay you host.">
+<link rel="canonical" href="https://soundripple.example/">
+<meta name="theme-color" content="#E4EFEF">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="SoundRipple">
+<meta property="og:title" content="SoundRipple: play Android and Windows audio on HomePod">
+<meta property="og:description" content="Free, open source apps that play your phone or PC sound on HomePod and other AirPlay speakers, directly or through a relay you host.">
+<meta property="og:url" content="https://soundripple.example/">
+<meta property="og:image" content="https://soundripple.example/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Concentric ripple rings spreading from a teal dot, with the words SoundRipple and Android and Windows sound on your HomePod.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="SoundRipple: play Android and Windows audio on HomePod">
+<meta name="twitter:description" content="Free, open source apps that play your phone or PC sound on HomePod and other AirPlay speakers.">
+<meta name="twitter:image" content="https://soundripple.example/og.png">
+<meta name="twitter:image:alt" content="Concentric ripple rings spreading from a teal dot, with the words SoundRipple and Android and Windows sound on your HomePod.">
+
+<link rel="preload" href="/fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin>
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "SoundRipple",
+  "url": "https://soundripple.example/",
+  "description": "Android and Windows apps that play the sound of a phone or PC on AirPlay speakers such as HomePod, directly or through a self-hosted relay.",
+  "applicationCategory": "MultimediaApplication",
+  "operatingSystem": "Android 10 or newer (64-bit ARM), Windows",
+  "isAccessibleForFree": true,
+  "license": "https://www.apache.org/licenses/LICENSE-2.0",
+  "image": "https://soundripple.example/og.png",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+}
+</script>
+
+<style>
+@font-face{font-family:Bricolage;src:url(/fonts/bricolage.woff2) format("woff2");font-weight:200 800;font-display:swap}
+@font-face{font-family:Newsreader;src:url(/fonts/newsreader.woff2) format("woff2");font-weight:200 800;font-display:swap}
+:root{
+  --pool:#E4EFEF; --chalk:#F7FAFA; --ink:#0F172A; --slate:#3A4A5E; --teal:#086B65; --lit:#2DD4BF; --mist:#B6C4D4;
+  --display:Bricolage,"Arial Narrow",system-ui,sans-serif;
+  --text:Newsreader,Georgia,"Times New Roman",serif;
+  --mono:ui-monospace,"Cascadia Mono",Consolas,Menlo,monospace;
+  --gutter:clamp(1.25rem,5vw,4rem);
+}
+*,*::before,*::after{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;scroll-behavior:smooth}
+body{margin:0;background:var(--pool);color:var(--ink);font:400 1.1875rem/1.62 var(--text);font-optical-sizing:auto}
+h1,h2,h3{font-family:var(--display);margin:0;font-weight:700;letter-spacing:-.03em}
+p{margin:0 0 1em;max-width:62ch}
+a{color:var(--teal);text-underline-offset:.2em;text-decoration-thickness:1px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px;border-radius:3px}
+.dark :focus-visible{outline-color:var(--lit)}
+code,pre,kbd{font-family:var(--mono);font-size:.84em}
+code{background:rgba(15,23,42,.07);padding:.08em .35em;border-radius:4px}
+.skip{position:absolute;left:var(--gutter);top:-4rem;background:var(--ink);color:var(--chalk);padding:.6rem 1rem;border-radius:6px;z-index:9;font:600 1rem var(--display)}
+.skip:focus{top:.75rem}
+.wrap{padding-inline:var(--gutter);max-width:80rem;margin-inline:auto}
+
+/* header */
+.bar{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;padding-block:1.25rem;position:relative;z-index:2}
+.brand{display:flex;align-items:center;gap:.7rem;color:var(--ink);text-decoration:none;font:700 1.35rem var(--display);letter-spacing:-.03em}
+.brand img{width:2.1rem;height:2.1rem;display:block}
+.bar nav{display:flex;gap:1.4rem;flex-wrap:wrap;font:600 .98rem var(--display)}
+.bar nav a{color:var(--ink);text-decoration:none;padding-block:.3rem;border-bottom:1.5px solid transparent}
+.bar nav a:hover{border-color:var(--teal)}
+
+/* hero */
+.hero{position:relative;overflow:hidden;min-height:min(46rem,92svh);display:flex;flex-direction:column}
+.hero .wrap:not(.bar){position:relative;z-index:1;width:100%;flex:1;display:flex;align-items:center;padding-block:2.5rem 4rem}
+.hero-copy{max-width:43rem}
+h1{font-size:clamp(2.6rem,6.4vw,5.2rem);line-height:.96;font-weight:760;letter-spacing:-.045em;margin-bottom:1.5rem}
+.lead{font-size:clamp(1.2rem,2.2vw,1.45rem);line-height:1.5;color:var(--slate);margin-bottom:2rem}
+.actions{display:flex;flex-wrap:wrap;gap:.8rem 1.1rem;align-items:center}
+.btn{display:inline-block;font:650 1.02rem var(--display);letter-spacing:-.01em;text-decoration:none;padding:.85rem 1.35rem;border-radius:999px;border:1.5px solid var(--ink);color:var(--ink)}
+.btn.solid{background:var(--ink);color:var(--chalk)}
+.btn.solid:hover{background:var(--teal);border-color:var(--teal)}
+.btn:not(.solid):hover{background:rgba(15,23,42,.07)}
+.status{margin-top:1.6rem;font-size:1.02rem;color:var(--slate);max-width:34rem}
+.field{position:absolute;z-index:0;right:-14vw;top:50%;width:min(112vh,1000px);aspect-ratio:1;transform:translateY(-50%);pointer-events:none}
+.field svg{display:block;width:100%;height:100%;overflow:visible}
+.ring{fill:none;stroke:currentColor;stroke-width:1.3;vector-effect:non-scaling-stroke;opacity:var(--o)}
+.hero .field{color:var(--ink)}
+.source{fill:var(--teal)}
+.drop{position:absolute;z-index:0;width:0;height:0;border-radius:50%;pointer-events:none}
+.drop::after{content:"";position:absolute;left:-1px;top:-1px;width:2px;height:2px;border-radius:50%;border:1.3px solid var(--teal);transform:translate(-50%,-50%);animation:drop 1.7s cubic-bezier(.15,.6,.2,1) forwards;box-sizing:content-box}
+@keyframes drop{from{width:2px;height:2px;opacity:.9}to{width:520px;height:520px;opacity:0}}
+@media (prefers-reduced-motion:no-preference){
+  .ring{transform-box:fill-box;transform-origin:center;animation:out 2s cubic-bezier(.2,.7,.2,1) both;animation-delay:calc(.2s + var(--i)*.09s)}
+  @keyframes out{from{transform:scale(.06);opacity:0}to{opacity:var(--o)}}
+}
+@media (max-width:52rem){
+  .hero{min-height:0}
+  .hero .wrap:not(.bar){align-items:flex-start;padding-block:1rem 17rem}
+  .field{right:auto;left:50%;top:auto;bottom:-46vw;width:150vw;transform:translateX(-50%)}
+  .hero .ring{opacity:calc(var(--o)*.8)}
+}
+
+/* sections */
+section{padding-block:clamp(3.5rem,8vw,6.5rem)}
+h2{font-size:clamp(1.9rem,4.2vw,3rem);line-height:1.02;margin-bottom:1rem}
+.intro{color:var(--slate);margin-bottom:2.5rem}
+
+/* three ways: rows, not cards */
+.ways{list-style:none;margin:0;padding:0;border-top:1.5px solid var(--ink)}
+.way{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:1.5rem 3rem;padding-block:2rem 2.25rem;border-bottom:1.5px solid var(--ink)}
+.way h3{font-size:clamp(1.45rem,2.6vw,1.9rem);line-height:1.08;margin-bottom:.7rem}
+.way p{font-size:1.08rem;margin-bottom:.8rem}
+.way .who{color:var(--slate)}
+.way .verdict{display:flex;gap:.7rem;align-items:flex-start;font-size:1.02rem}
+.way .links{font:600 .98rem var(--display);margin:.9rem 0 0}
+.way .links a+a{margin-left:1.2rem}
+.path{display:flex;align-items:flex-end;gap:.35rem;flex-wrap:nowrap;font:600 .8rem/1.2 var(--display);color:var(--slate)}
+.node{display:flex;flex-direction:column;align-items:center;gap:.3rem;min-width:3.4rem;text-align:center}
+.node svg{width:2.7rem;height:2.7rem;fill:none;stroke:var(--ink);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.hop{flex:1;min-width:2.2rem;display:flex;flex-direction:column;align-items:center;gap:.15rem;padding-bottom:1.1rem;text-align:center}
+.hop svg{width:100%;height:1.2rem;fill:none;stroke:var(--teal);stroke-width:1.8;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.home{display:flex;align-items:flex-end;gap:.35rem;flex:1;border:1.5px dashed var(--slate);border-radius:1.1rem;padding:1.5rem .8rem .65rem;position:relative;min-width:0}
+.home>.label{position:absolute;left:.9rem;top:.35rem;font:600 .75rem var(--display);color:var(--slate)}
+.home .hop{flex:1}
+.marks{display:flex;flex-direction:column;gap:.9rem}
+
+/* status marks: solid ring = tried, dashed ring = not confirmed. Always paired with words. */
+.mark{flex:none;width:.95rem;height:.95rem;margin-top:.42em;border-radius:50%;border:2px solid var(--teal)}
+.mark.solid{background:var(--teal)}
+.mark.open{border-style:dashed;border-color:var(--slate)}
+
+/* relay section */
+.dark{background:var(--ink);color:#E8EEF3;position:relative;overflow:hidden}
+.dark h2{color:var(--chalk)}
+.dark a{color:var(--lit)}
+.dark code{background:rgba(255,255,255,.1)}
+.dark .wrap{position:relative;z-index:1}
+.dark .cols{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:2rem clamp(2rem,6vw,5rem);margin-left:auto}
+.dark .cols>div:first-child{grid-column:2}
+.dark .field{left:-26vw;right:auto;width:min(120vh,980px);color:var(--lit)}
+.dark .field use{opacity:.6}
+.dark .lede{font-size:1.3rem;line-height:1.5;color:#fff}
+.rules{list-style:none;padding:0;margin:1.5rem 0 0;display:grid;gap:.9rem}
+.rules li{padding-left:1.4rem;position:relative;max-width:60ch}
+.rules li::before{content:"";position:absolute;left:0;top:.62em;width:.6rem;height:.6rem;border-radius:50%;border:1.5px solid var(--lit)}
+.dark .caveat{margin-top:1.8rem;padding-top:1.1rem;border-top:1px solid rgba(255,255,255,.25);color:var(--mist);font-size:1.05rem}
+
+/* ledger */
+.ledger{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2.5rem clamp(2rem,6vw,5rem)}
+.ledger h3{font-size:1.45rem;margin-bottom:1.1rem;padding-bottom:.6rem;border-bottom:1.5px solid var(--ink)}
+.ledger ul{list-style:none;margin:0;padding:0;display:grid;gap:1rem}
+.ledger li{display:flex;gap:.75rem;align-items:flex-start;font-size:1.06rem;line-height:1.5}
+.limits{margin-top:3rem;max-width:62ch}
+.limits h3{font-size:1.3rem;margin-bottom:.6rem}
+.limits ul{margin:0;padding-left:1.2rem}
+.limits li{margin-bottom:.45rem}
+
+/* install */
+.install{background:var(--chalk)}
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2rem clamp(1.5rem,4vw,3rem);margin-top:2.2rem}
+.steps h3{font-size:1.3rem;margin-bottom:.5rem}
+.steps p{font-size:1.04rem}
+pre{margin:.2rem 0 1rem;padding:.9rem 1rem;background:var(--ink);color:#E8EEF3;border-radius:10px;overflow-x:auto;line-height:1.5;font-size:.82rem}
+.docs{margin-top:2.5rem;display:flex;flex-wrap:wrap;gap:.6rem 1.6rem;font:600 1.02rem var(--display)}
+.agent{margin-top:2rem;max-width:62ch}
+
+footer{padding-block:2.5rem 3rem;font-size:1rem;color:var(--slate)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:1rem 2.5rem;justify-content:space-between}
+footer p{margin:0 0 .4rem;max-width:46ch}
+
+@media (max-width:52rem){
+  .way,.ledger,.steps,.dark .cols{grid-template-columns:minmax(0,1fr)}
+  .dark .cols>div:first-child{grid-column:1}
+  .dark .field{left:50%;top:-40vw;transform:translateX(-50%);width:150vw}
+  .dark .field use{opacity:.4}
+  .path{font-size:.74rem}
+  .node{min-width:2.6rem}
+  .node svg{width:2.3rem;height:2.3rem}
+  .hop{min-width:1.6rem}
+  .home{padding-inline:.5rem}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#ways">Skip to the setups</a>
+
+<!-- icons used by the path diagrams below -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-phone" viewBox="0 0 40 40"><rect x="11" y="4" width="18" height="32" rx="4"/><path d="M17.5 31h5"/></symbol>
+  <symbol id="i-pc" viewBox="0 0 40 40"><rect x="4" y="7" width="32" height="21" rx="3"/><path d="M20 28v6M13 34h14"/></symbol>
+  <symbol id="i-speaker" viewBox="0 0 40 40"><rect x="9" y="5" width="22" height="30" rx="10"/><path d="M16 12.5h8"/><circle cx="20" cy="24" r="3.5"/></symbol>
+  <symbol id="i-relay" viewBox="0 0 40 40"><rect x="8" y="12" width="24" height="16" rx="3"/><circle cx="14" cy="20" r="1.6"/><path d="M20 20h8"/></symbol>
+  <symbol id="i-wave" viewBox="0 0 100 20" preserveAspectRatio="none"><path d="M0 10C8 10 8 3 16 3S24 17 33 17 41 3 50 3 58 17 67 17 75 3 84 3 92 10 100 10"/></symbol>
+</svg>
+
+<header class="hero">
+  <div class="field" aria-hidden="true">
+    <svg viewBox="0 0 1000 1000" focusable="false"><g id="rings">
+<!--rings:start-->
+<path class="ring" style="--i:0;--o:0.90" d="M534 500C534 504 533 509 532 513C530 517 527 521 524 524C521 527 517 530 513 531C509 533 504 534 500 534C496 534 491 533 487 532C483 530 479 527 476 524C473 521 470 517 469 513C467 509 466 504 466 500C466 496 467 491 468 487C470 483 473 479 476 476C479 473 483 470 487 469C491 467 496 466 500 466C504 466 509 467 513 468C517 470 521 473 524 476C527 479 530 483 531 487C533 491 534 496 534 500Z"/>
+<path class="ring" style="--i:1;--o:0.85" d="M565 500C565 508 563 517 560 525C557 533 553 541 547 547C541 553 533 557 525 560C517 563 508 565 500 565C492 566 482 564 475 561C467 558 460 552 454 546C448 540 443 533 440 525C436 517 434 508 434 500C434 492 436 482 439 475C442 467 448 460 454 454C460 448 467 442 475 439C482 436 492 434 500 434C508 434 517 437 525 440C533 443 540 448 546 454C552 459 558 467 561 475C564 483 565 492 565 500Z"/>
+<path class="ring" style="--i:2;--o:0.80" d="M598 500C598 512 595 526 591 538C586 549 578 560 569 569C561 578 549 586 538 591C526 596 513 600 500 599C487 599 474 596 462 591C451 586 440 578 431 569C422 560 415 549 410 537C405 526 402 512 402 500C402 488 405 474 409 462C414 451 422 440 431 431C439 422 451 414 462 409C474 404 487 400 500 401C513 401 526 404 538 409C549 414 560 422 569 431C578 440 585 451 590 463C595 474 598 488 598 500Z"/>
+<path class="ring" style="--i:3;--o:0.74" d="M633 500C632 517 628 535 622 550C615 566 605 581 593 593C581 605 566 615 550 621C535 627 517 630 500 630C483 630 465 627 450 621C434 615 418 606 406 594C393 583 383 567 376 551C370 536 367 517 367 500C368 483 372 465 378 450C385 434 395 419 407 407C419 395 434 385 450 379C465 373 483 370 500 370C517 370 535 373 550 379C566 385 582 394 594 406C607 417 617 433 624 449C630 464 633 483 633 500Z"/>
+<path class="ring" style="--i:4;--o:0.69" d="M666 500C667 521 663 545 655 564C648 584 634 604 619 619C604 634 584 647 564 655C544 664 521 669 500 669C479 668 455 663 436 655C417 646 398 632 384 616C369 601 357 582 349 563C340 543 334 521 334 500C333 479 337 455 345 436C352 416 366 396 381 381C396 366 416 353 436 345C456 336 479 331 500 331C521 332 545 337 564 345C583 354 602 368 616 384C631 399 643 418 651 437C660 457 666 479 666 500Z"/>
+<path class="ring" style="--i:5;--o:0.64" d="M703 500C704 526 701 555 691 579C682 603 663 626 644 644C625 662 601 675 577 685C553 694 526 701 500 701C474 702 447 696 423 687C399 677 375 662 356 644C337 626 319 603 309 579C300 555 296 526 298 500C299 474 307 448 317 424C327 400 340 376 357 357C375 338 398 320 421 310C445 300 474 295 500 296C526 296 554 302 578 312C602 322 625 339 642 358C660 376 674 400 684 424C694 448 702 474 703 500Z"/>
+<path class="ring" style="--i:6;--o:0.59" d="M741 500C740 531 730 562 718 590C706 619 692 649 671 671C650 693 621 712 593 723C564 735 531 739 500 738C469 737 438 730 409 719C380 709 347 695 326 674C305 652 293 619 282 590C271 561 262 531 261 500C260 469 263 435 275 407C287 379 309 353 332 332C354 310 381 292 409 280C437 268 469 259 500 258C531 258 565 263 593 276C620 289 643 313 665 335C688 356 713 379 725 407C738 434 742 469 741 500Z"/>
+<path class="ring" style="--i:7;--o:0.54" d="M779 500C781 536 778 576 764 609C750 642 724 673 697 697C670 721 637 738 604 751C571 764 535 775 500 776C465 777 426 771 393 758C360 745 327 723 302 698C276 673 252 641 239 608C226 575 222 535 223 500C225 465 237 429 250 397C264 364 280 330 304 304C327 277 359 251 391 237C424 223 464 219 500 220C536 221 573 230 606 244C638 259 670 280 695 305C719 330 739 363 753 395C767 428 777 464 779 500Z"/>
+<path class="ring" style="--i:8;--o:0.48" d="M818 500C820 540 816 588 799 624C783 660 747 689 718 718C689 747 659 779 623 796C586 813 541 821 500 820C459 819 416 808 379 791C343 775 308 749 278 722C249 694 217 661 201 624C185 587 182 540 184 500C186 460 199 420 213 381C228 343 242 298 269 269C297 241 341 224 380 210C418 196 460 187 500 186C540 185 584 190 622 205C660 219 700 244 727 273C755 302 772 343 787 381C802 419 816 460 818 500Z"/>
+<path class="ring" style="--i:9;--o:0.43" d="M856 500C859 545 854 597 837 640C821 682 790 725 757 757C724 790 681 816 638 833C595 851 546 862 500 861C454 861 404 850 363 831C322 811 284 780 253 747C223 714 198 674 180 633C161 592 147 545 144 500C141 455 146 403 163 360C179 318 210 275 243 243C276 210 319 184 362 167C405 149 454 138 500 139C546 139 596 150 637 169C678 189 716 220 747 253C777 286 802 326 820 367C839 408 853 455 856 500Z"/>
+<path class="ring" style="--i:10;--o:0.38" d="M897 500C894 550 877 602 856 648C836 693 808 738 775 775C741 812 699 848 653 870C607 892 551 905 500 906C449 906 393 893 345 873C298 853 250 823 213 787C177 750 143 703 125 655C106 608 100 550 103 500C106 450 123 398 144 352C164 307 192 262 225 225C259 188 301 152 347 130C393 108 449 95 500 94C551 94 607 107 655 127C702 147 750 177 787 213C823 250 857 297 875 345C894 392 900 450 897 500Z"/>
+<path class="ring" style="--i:11;--o:0.33" d="M943 500C947 556 943 623 919 674C896 724 843 762 801 801C760 841 721 888 671 912C621 937 556 948 500 947C444 946 383 929 332 905C281 882 235 845 193 807C151 768 103 725 81 673C59 622 56 556 60 500C64 444 84 390 103 336C123 282 139 217 177 177C215 137 279 115 333 96C387 78 444 65 500 64C556 63 617 70 670 89C723 109 780 141 818 182C856 223 876 283 897 336C918 389 940 444 943 500Z"/>
+<path class="ring" style="--i:12;--o:0.28" d="M987 500C993 562 990 636 967 693C943 751 893 805 845 845C798 886 738 914 681 937C623 959 561 977 500 979C439 980 373 968 315 946C257 924 199 890 153 847C106 805 60 750 37 692C15 634 11 562 17 500C22 438 46 379 70 322C94 265 119 206 159 159C199 112 253 65 309 40C366 15 437 7 500 8C563 10 630 24 686 50C743 75 798 116 839 161C880 206 909 264 934 320C959 377 982 438 987 500Z"/>
+<path class="ring" style="--i:13;--o:0.22" d="M1038 500C1036 569 1021 642 993 704C965 766 920 825 870 870C820 915 757 945 696 972C634 999 568 1025 500 1032C432 1038 351 1037 288 1011C225 985 167 930 122 878C78 825 47 760 23 697C-1 635 -21 566 -22 500C-24 434 -10 362 13 298C37 235 74 171 121 121C167 70 227 18 290 -7C353 -32 433 -34 500 -28C567 -22 632 6 694 32C756 58 820 85 872 128C923 171 975 230 1003 292C1030 354 1039 431 1038 500Z"/>
+<path class="ring" style="--i:14;--o:0.17" d="M1074 500C1066 573 1036 643 1007 710C979 777 951 848 904 904C857 960 794 1017 727 1047C659 1077 575 1086 500 1084C425 1083 345 1066 278 1035C211 1005 147 956 98 902C50 848 17 779 -12 712C-42 645 -71 574 -78 500C-85 426 -85 338 -57 269C-29 201 33 137 90 90C147 42 217 9 286 -17C354 -43 428 -65 500 -67C572 -69 650 -54 719 -29C788 -3 857 37 913 87C968 137 1025 203 1052 271C1079 340 1081 427 1074 500Z"/>
+<!--rings:end-->
+    </g><circle class="source" cx="500" cy="500" r="9"/></svg>
+  </div>
+  <div class="wrap bar">
+    <a class="brand" href="/" aria-label="SoundRipple, home"><img src="/logo.svg" alt="" width="34" height="34">SoundRipple</a>
+    <nav aria-label="Main">
+      <a href="#ways">Three ways</a>
+      <a href="#away">Away from home</a>
+      <a href="#tried">What is proven</a>
+      <a href="#install">Install</a>
+      <a href="https://github.com/example/soundripple">Source</a>
+    </nav>
+  </div>
+  <div class="wrap">
+    <div class="hero-copy">
+      <h1>Play Android and Windows sound on your HomePod.</h1>
+      <p class="lead">SoundRipple takes what your phone or PC is playing and sends it to AirPlay speakers, with no Apple device in between. Free and open source.</p>
+      <div class="actions">
+        <a class="btn solid" href="#ways">Pick a setup</a>
+        <a class="btn" href="https://github.com/example/soundripple/blob/main/docs/SETUP.md">Read the setup guide</a>
+      </div>
+      <p class="status">Early software. It works on the maker's own phone and speakers, and some parts are not tried yet. <a href="#tried">Here is exactly which.</a></p>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+<section id="ways">
+  <div class="wrap">
+    <h2>Three ways to use it</h2>
+    <p class="intro">Pick by what you cast from, and whether you want a small helper running at home.</p>
+    <ol class="ways">
+      <li class="way">
+        <div>
+          <h3>Phone, straight to the speakers</h3>
+          <p class="who">For an Android phone on the same Wi-Fi as the speakers. The phone app runs the AirPlay code inside itself, so nothing else has to be installed. It needs Android 10 or newer on a 64-bit ARM phone.</p>
+          <p class="verdict"><span class="mark open" aria-hidden="true"></span><span>New. On one phone it starts and lists the speakers. Playing sound from this mode is not confirmed yet.</span></p>
+          <p class="links"><a href="https://github.com/example/soundripple/blob/main/docs/INSTALL.md#android">Install the Android app</a></p>
+        </div>
+        <div class="path" role="img" aria-label="Your phone sends sound over AirPlay to the speaker, all on your home Wi-Fi">
+          <div class="home"><span class="label">home Wi-Fi</span>
+            <div class="node"><svg aria-hidden="true"><use href="#i-phone"/></svg>phone</div>
+            <div class="hop"><span>AirPlay</span><svg aria-hidden="true"><use href="#i-wave"/></svg></div>
+            <div class="node"><svg aria-hidden="true"><use href="#i-speaker"/></svg>speaker</div>
+          </div>
+        </div>
+      </li>
+      <li class="way">
+        <div>
+          <h3>PC, straight to the speakers</h3>
+          <p class="who">For a Windows PC on the same network as the speakers. The Windows app has a This PC mode that sends AirPlay itself. Its default, Auto, uses your relay when one answers and falls back to This PC.</p>
+          <p class="verdict"><span class="mark open" aria-hidden="true"></span><span>Covered by automated tests. We have no listening test of the Windows app on record, so treat it as unconfirmed.</span></p>
+          <p class="links"><a href="https://github.com/example/soundripple/blob/main/docs/INSTALL.md#windows">Install the Windows app</a><a href="https://github.com/example/soundripple/blob/main/windows/README.md">Windows guide</a></p>
+        </div>
+        <div class="path" role="img" aria-label="Your PC sends sound over AirPlay to the speaker, all on your home network">
+          <div class="home"><span class="label">home network</span>
+            <div class="node"><svg aria-hidden="true"><use href="#i-pc"/></svg>PC</div>
+            <div class="hop"><span>AirPlay</span><svg aria-hidden="true"><use href="#i-wave"/></svg></div>
+            <div class="node"><svg aria-hidden="true"><use href="#i-speaker"/></svg>speaker</div>
+          </div>
+        </div>
+      </li>
+      <li class="way">
+        <div>
+          <h3>Phone or PC, through a relay</h3>
+          <p class="who">A relay is a small Python program on a machine that stays on at home: a Raspberry Pi, a mini PC, a NAS, or a PC. Your devices send it audio and it talks AirPlay to the speakers. Several phones and PCs can share one relay, and it decides who plays on each speaker. This is the setup for casting from outside your home.</p>
+          <p class="verdict"><span class="mark solid" aria-hidden="true"></span><span>Tried on real HomePods with an Android phone, and the sound came out clean. Reaching the relay from outside the home over a VPN has not been tried from a phone yet.</span></p>
+          <p class="links"><a href="https://github.com/example/soundripple/blob/main/docs/SETUP.md">Set up a relay</a><a href="https://github.com/example/soundripple/blob/main/docs/AGENT_SETUP.md">Have an AI agent do it</a></p>
+        </div>
+        <div class="path" role="img" aria-label="Your phone or PC, anywhere, sends audio over your own VPN to the relay at home. The relay sends AirPlay to the speaker, inside your home network.">
+          <div class="node"><svg aria-hidden="true"><use href="#i-phone"/></svg>phone or PC</div>
+          <div class="hop"><span>your VPN</span><svg aria-hidden="true"><use href="#i-wave"/></svg></div>
+          <div class="home"><span class="label">home network</span>
+            <div class="node"><svg aria-hidden="true"><use href="#i-relay"/></svg>relay</div>
+            <div class="hop"><span>AirPlay</span><svg aria-hidden="true"><use href="#i-wave"/></svg></div>
+            <div class="node"><svg aria-hidden="true"><use href="#i-speaker"/></svg>speaker</div>
+          </div>
+        </div>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<section id="away" class="dark">
+  <div class="field" aria-hidden="true">
+    <svg viewBox="0 0 1000 1000" focusable="false"><use href="#rings"/><circle cx="500" cy="500" r="9" fill="currentColor"/></svg>
+  </div>
+  <div class="wrap">
+    <div class="cols">
+      <div>
+        <h2>Away from home, nothing is open to the internet</h2>
+        <p class="lede">Only the audio stream has to cross between networks. The AirPlay traffic stays inside your home.</p>
+        <p>You reach the relay the way you would reach any private machine at home: through a VPN you already use, such as Tailscale, Headscale, WireGuard, ZeroTier or a Cloudflare WARP private network.</p>
+        <ul class="rules">
+          <li>No public hostname and no router port forward. There is nothing on the internet for anyone to probe.</li>
+          <li>The relay will not start with a token shorter than 16 characters, and it refuses a source address for 5 minutes after 10 wrong tokens in a minute.</li>
+          <li>The connection is plain <code>ws://</code> unless you give the relay a certificate. Over a VPN the VPN encrypts it. On your home network, someone who can watch it can read the token.</li>
+          <li>The apps take several relay addresses and try them in order, home address first, so the same setup works at home and away.</li>
+        </ul>
+        <p class="caveat">The VPN routes are written up in the docs. None has been tried from a phone yet, and the Cloudflare WARP route has not been tested with SoundRipple at all. Android runs one VPN at a time, so pick the one your phone can keep on.</p>
+        <p><a href="https://github.com/example/soundripple#reaching-the-relay-from-outside">Read how to reach a relay from outside</a></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="tried">
+  <div class="wrap">
+    <h2>What has been tried, and what has not</h2>
+    <p class="intro">A solid ring means it was tried on real hardware. A dashed ring means it has not been confirmed. This is a list of what the maker has actually done, kept short on purpose.</p>
+    <div class="ledger">
+      <div>
+        <h3>Tried on real hardware</h3>
+        <ul>
+          <li><span class="mark solid" aria-hidden="true"></span><span>An Android phone casting through a relay to HomePods, after the delay was tuned.</span></li>
+          <li><span class="mark solid" aria-hidden="true"></span><span>Several speakers playing at the same time from one cast.</span></li>
+          <li><span class="mark solid" aria-hidden="true"></span><span>A relay behind a firewall with a HomePod: with only the TCP port open the speaker never answered, and the stream started once a UDP port range was allowed too.</span></li>
+          <li><span class="mark solid" aria-hidden="true"></span><span>"Silence this phone" while casting: with the phone's media stream muted, the capture still got the sound and a HomePod played it. Checked from an Android emulator, not on a real phone.</span></li>
+        </ul>
+      </div>
+      <div>
+        <h3>Not confirmed yet</h3>
+        <ul>
+          <li><span class="mark open" aria-hidden="true"></span><span>Sound from the Android app without a relay. It starts and lists speakers on one phone.</span></li>
+          <li><span class="mark open" aria-hidden="true"></span><span>Pairing an Apple TV from the phone app. Tried only with fakes in tests, never on a real phone or TV.</span></li>
+          <li><span class="mark open" aria-hidden="true"></span><span>The Windows app by ear, in either mode.</span></li>
+          <li><span class="mark open" aria-hidden="true"></span><span>Reaching a relay from a phone over Tailscale, WireGuard or WARP.</span></li>
+          <li><span class="mark open" aria-hidden="true"></span><span>Two real devices taking turns on one relay. Tested with fakes only.</span></li>
+          <li><span class="mark open" aria-hidden="true"></span><span>The Android mobile data limit, a stereo pair of two HomePods, a Mac as a receiver, and delays under 200 ms.</span></li>
+        </ul>
+      </div>
+    </div>
+    <div class="limits">
+      <h3>Limits you should know about</h3>
+      <ul>
+        <li>Several speakers play at once but are not sample-accurate with each other.</li>
+        <li>Some Android apps mark their audio as not capturable, and you get silence for those.</li>
+        <li>AirPlay speakers buffer on their own, so expect a delay of roughly a quarter of a second at best.</li>
+        <li>The phone's own speaker keeps playing unless you switch on "Silence this phone".</li>
+        <li>Some receivers, an Apple TV for example, ask for a one-time pairing code. HomePods do not.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="install" class="install">
+  <div class="wrap">
+    <h2>Install</h2>
+    <p class="intro">There is no public download yet, so there is no download button here. For now you build a release from the source and install from that. The steps below are the short version, and the full guide covers updates and the warnings Windows and Android may show.</p>
+    <div class="steps">
+      <div>
+        <h3>Windows app</h3>
+        <p>Needs internet to fetch Python packages. No admin rights.</p>
+<pre>powershell -ExecutionPolicy RemoteSigned `
+  -File C:\path\to\release\install.ps1 `
+  -Source C:\path\to\release</pre>
+        <p>Then open SoundRipple from the Start menu.</p>
+      </div>
+      <div>
+        <h3>Android app</h3>
+        <p>Copy the APK to the phone and open it. Android asks you to allow installing from that app. Builds are not signed for release yet, and the app does not update itself.</p>
+      </div>
+      <div>
+        <h3>Relay</h3>
+        <p>On a Debian or Ubuntu machine on your home network, from the SoundRipple folder:</p>
+<pre>bash deploy/install.sh</pre>
+        <p>It prints a token once. Keep it private.</p>
+      </div>
+    </div>
+    <div class="docs">
+      <a href="https://github.com/example/soundripple/blob/main/docs/INSTALL.md">Install guide</a>
+      <a href="https://github.com/example/soundripple/blob/main/docs/SETUP.md">Relay setup in plain steps</a>
+      <a href="https://github.com/example/soundripple/blob/main/docs/FAQ.md">FAQ</a>
+    </div>
+    <p class="agent">If you would rather have an AI agent do the relay setup, <a href="https://github.com/example/soundripple/blob/main/docs/AGENT_SETUP.md">there are prompts ready to paste</a> for Claude Code, Codex, Gemini CLI and Cursor. They ask before installing anything and never read your token.</p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>
+      <p>SoundRipple is free software under the <a href="https://github.com/example/soundripple/blob/main/LICENSE">Apache License 2.0</a>. It has no telemetry and no accounts.</p>
+      <p>Not affiliated with Apple. AirPlay and HomePod are trademarks of Apple Inc.</p>
+    </div>
+    <div>
+      <p><a href="https://github.com/example/soundripple">Source code</a></p>
+      <p><a href="https://github.com/example/soundripple/blob/main/CONTRIBUTING.md">Contributing</a></p>
+    </div>
+  </div>
+</footer>
+
+<script>
+(function(){
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  var hero = document.querySelector(".hero");
+  hero.addEventListener("pointerdown", function(e){
+    if (e.target.closest("a,button")) return;
+    var r = hero.getBoundingClientRect(), d = document.createElement("div");
+    d.className = "drop";
+    d.style.left = (e.clientX - r.left) + "px";
+    d.style.top = (e.clientY - r.top) + "px";
+    d.addEventListener("animationend", function(){ d.remove(); }, true);
+    hero.appendChild(d);
+  });
+})();
+</script>
+</body>
+</html>
