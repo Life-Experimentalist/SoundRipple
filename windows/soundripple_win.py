@@ -57,6 +57,8 @@ def main():
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
     except Exception:
         pass
+    # Without its own id the taskbar button takes the icon of pythonw.
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("SoundRipple.App")
     api = Api(title_bar=set_title_bar, joiner=discover.join_home)
     settings = client.load_settings()
     theme = settings["theme"]

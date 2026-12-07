@@ -62,7 +62,12 @@ function Set-Shortcut([string]$App) {
     $link.TargetPath = Join-Path $App ".venv\Scripts\pythonw.exe"
     $link.Arguments = "soundripple_win.py"
     $link.WorkingDirectory = $App
-    $link.IconLocation = Join-Path $App "ui\icon.ico"
+    $link.Save()
+    # Windows can store the target somewhere other than $App (an install run from a packaged
+    # app is redirected), so the icon path is taken from what was actually saved.
+    $link = (New-Object -ComObject WScript.Shell).CreateShortcut($Shortcut)
+    $saved = Split-Path (Split-Path (Split-Path $link.TargetPath))
+    $link.IconLocation = Join-Path $saved "ui\icon.ico"
     $link.Save()
 }
 

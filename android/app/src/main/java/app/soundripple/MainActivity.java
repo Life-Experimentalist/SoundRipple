@@ -1057,6 +1057,9 @@ public class MainActivity extends AppCompatActivity {
                     row.faded = true;
                 } else {
                     row.status("Needs pairing on the relay", PickerDialog.Tone.WARN);
+                    row.checked = false;
+                    row.locked = true;
+                    row.faded = true;
                 }
                 break;
             case "paired":

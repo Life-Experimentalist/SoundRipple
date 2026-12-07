@@ -234,7 +234,8 @@ function speakerTile(row, via) {
   const box = el("input", "");
   box.type = "checkbox";
   box.value = row.name;
-  box.checked = targets.includes(row.name);
+  box.checked = targets.includes(row.name) && !row.needsPairing;
+  box.disabled = !!row.needsPairing;  // it cannot play until paired
 
   label.append(stage, info, box);
   tile.append(label);
@@ -324,6 +325,7 @@ async function confirmPairing() {
   row.button.remove();
   row.status.textContent = "Paired";
   row.status.className = "chip ok";
+  row.box.disabled = false;
   row.box.checked = true;
   showPicked();
   pairNote("Paired with " + row.name, false);

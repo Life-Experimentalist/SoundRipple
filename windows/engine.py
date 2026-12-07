@@ -145,6 +145,7 @@ class Engine:
                 raise RuntimeError("The code was not accepted")
             saved = {"protocol": "AirPlay", "credentials": handler.service.credentials}
             self._relay.credentials[conf.identifier] = saved
+            self._relay.rejected.discard(conf.identifier)
             conf.set_credentials(Protocol.RAOP, saved["credentials"])
             self._save_credentials()
         finally:

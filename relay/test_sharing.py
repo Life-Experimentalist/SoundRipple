@@ -31,8 +31,12 @@ from websockets.asyncio.server import serve
 import relay as r
 
 
+NO_PAIRING = types.SimpleNamespace(pairing=r.PairingRequirement.NotNeeded)
+
+
 def dev(name):
-    return types.SimpleNamespace(name=name, identifier=name.lower(), all_identifiers=[name.lower()], address="1.1.1.1")
+    return types.SimpleNamespace(name=name, identifier=name.lower(), all_identifiers=[name.lower()], address="1.1.1.1",
+                                 get_service=lambda protocol: NO_PAIRING)
 
 
 events = []
@@ -317,7 +321,7 @@ async def test_unreachable_mark_ends_with_its_users():
 
 def receiver(name, address=None):
     return types.SimpleNamespace(name=name, identifier=name.lower(), all_identifiers=[name.lower()],
-                                 address=address or "10.0.0.%d" % ord(name), get_service=lambda protocol: 1)
+                                 address=address or "10.0.0.%d" % ord(name), get_service=lambda protocol: NO_PAIRING)
 
 
 async def test_scan_miss():

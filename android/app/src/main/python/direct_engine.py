@@ -221,6 +221,7 @@ class _Engine:
             else:
                 saved.pop(device, None)
             raise PairingError("The pairing could not be saved on this phone.")
+        self.relay.rejected.discard(device)
         known = self.relay.seen.get(device)
         for entry in {id(c): c for c in (conf, known[0] if known else None) if c is not None}.values():
             entry.set_credentials(Protocol.RAOP, credentials or None)

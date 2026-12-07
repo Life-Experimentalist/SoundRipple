@@ -85,6 +85,7 @@ from http import HTTPStatus
 from urllib.parse import parse_qs, quote, urlsplit
 
 import pyatv
+from pyatv import exceptions
 from pyatv.const import DeviceModel, PairingRequirement, Protocol
 from websockets.asyncio.server import serve
 
@@ -614,6 +615,7 @@ class Relay:
         self.closing = {}    # device id -> task of a released session that may still be closing
         self.retry_at = {}   # device id -> loop time before which a failed speaker is left alone
         self.failed = set()  # device ids whose last session failed and has not recovered
+        self.rejected = set()  # device ids that refused the saved pairing
         self.dropped = {}    # device id -> loop time the speaker closed a session it had accepted
         self.checks = set()  # tasks asking such a speaker whether it is still there
         self.seen = {}       # device id -> (config, when a scan last found it)
@@ -804,6 +806,9 @@ class Relay:
         except Exception as ex:
             if watch is not None and watch.lost:
                 log.info("Playback to %s ended after its connection was lost (%r)", name, ex)
+            elif isinstance(ex, exceptions.AuthenticationError) and conf.identifier in self.credentials:
+                self.rejected.add(conf.identifier)
+                log.error("%s did not accept the saved pairing, pair it again", name)
             else:
                 log.exception("Playback to %s failed", name)
         finally:
@@ -946,6 +951,8 @@ class Relay:
         wanted = conf.get_service(Protocol.RAOP).pairing
         if wanted in (PairingRequirement.Unsupported, PairingRequirement.Disabled):
             return "unsupported"
+        if conf.identifier in self.rejected:
+            return "needed"  # the saved pairing no longer works
         if conf.identifier in self.credentials:
             return "paired"
         return "needed" if wanted == PairingRequirement.Mandatory else "none"
@@ -1050,7 +1057,9 @@ class Relay:
                  if n in outside
                  or c.identifier in self.slots and self.slots[c.identifier].owner is not client
                  and now - self.slots[c.identifier].owner.last_audible <= self.IDLE_S]
-        unreachable = [n for n, c in targets if c.identifier in self.failed and n not in taken]
+        unreachable = [n for n, c in targets
+                       if (c.identifier in self.failed or self._pairing_state(c) == "needed")
+                       and n not in taken]
         return taken, unreachable, outside
 
     async def _tell(self, client):
@@ -1180,6 +1189,8 @@ class Relay:
                         client.restarted_at = now
                     client.last_audible = now
                     for name, conf in targets:
+                        if self._pairing_state(conf) == "needed":
+                            continue  # it cannot play until paired
                         if now < self.retry_at.get(conf.identifier, 0):
                             continue
                         if not self._may_retake(client, conf.identifier, now):

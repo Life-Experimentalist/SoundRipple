@@ -2,6 +2,7 @@
 import asyncio
 import json
 import threading
+import types
 from urllib.parse import urlsplit
 
 import pytest
@@ -62,6 +63,11 @@ class FakeConf:
 
     def set_credentials(self, protocol, credentials):
         self.credentials.append((protocol.name, credentials))
+
+    def get_service(self, protocol):
+        return types.SimpleNamespace(pairing=self.wanted)
+
+    wanted = engine_module.relay.PairingRequirement.NotNeeded
 
 
 @pytest.fixture
@@ -132,6 +138,17 @@ def test_closing_does_not_start_an_engine_that_never_ran(tmp_path):
     e = engine_module.Engine(str(tmp_path / "credentials.json"))
     e.drain()
     assert e._thread is None
+
+
+def test_a_speaker_that_needs_pairing_is_not_played_on_until_paired(tmp_path):
+    relay = engine_module.relay.Relay([], "t", credentials={})
+    conf = FakeConf()
+    conf.wanted = engine_module.relay.PairingRequirement.Mandatory
+    assert relay._pairing_state(conf) == "needed"
+    relay.credentials[conf.identifier] = {}
+    assert relay._pairing_state(conf) == "paired"
+    relay.rejected.add(conf.identifier)
+    assert relay._pairing_state(conf) == "needed"
 
 
 def test_the_real_relay_takes_the_delay_on_connect_and_while_playing(tmp_path, monkeypatch):
