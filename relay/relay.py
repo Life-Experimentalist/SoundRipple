@@ -33,22 +33,25 @@ own --target defaults are used.
 more network trouble, lower plays sooner. The text frame {"type": "delay",
 "ms": N} changes it while connected, which restarts the client's speaker
 sessions. Without a delay the --latency-ms, --buffer-ms and --prebuffer-ms
-options apply. GET /hello answers without a token with a fixed JSON body,
-{"app": "soundripple", "kind": "relay", "protocol": 1}. It holds nothing about this
-machine or the network. With ?nonce=RANDOM (16 to 64 letters, digits, - or _) the
-body also has "proof", the hex HMAC-SHA256 keyed with the token of the nonce, a "|"
-and the Host header of the request. An app that knows the token checks the proof,
-computed with the host:port it dialed, before it sends the token to an address it
-found by itself, so a lookalike host never receives it. No proof is given for a token
-shorter than 24 characters, nor to a source address that asks more than 20 times a
-minute. GET /devices?token=SECRET returns the
+options apply. GET /hello answers without a token with a short JSON body,
+{"app": "soundripple", "kind": "relay", "protocol": 1, "name": "..."}, where name is
+the display name (--name, SOUNDRIPPLE_NAME, else this machine's host name). It holds
+nothing else about this machine or the network. With ?nonce=RANDOM (16 to 64 letters,
+digits, - or _) the body also has "proof", the hex HMAC-SHA256 keyed with the token of
+the nonce, a "|" and the Host header of the request. An app that knows the token
+checks the proof, computed with the host:port it dialed, before it sends the token to
+an address it found by itself, so a lookalike host never receives it. No proof is
+given for a token shorter than 24 characters, for a Host that is not one of this
+relay's own names or addresses (see --allowed-host), nor to a source address that
+asks more than 20 times a minute (or when 200 proofs went out in the last minute).
+GET /devices?token=SECRET returns the
 receivers found on the network as JSON, for a client to offer as a choice. Each
 has name, address, id, model, pairing, model_name (empty if unknown), port (its
 AirPlay RAOP port), default (matches a --target) and in_use (a client of this
 relay is playing on it).
 
---advertise announces the relay on the home network over mDNS as
-_soundripple._tcp.local. (off unless given; the record never holds the token).
+The relay announces itself on the home network over mDNS as _soundripple._tcp.local.
+with the display name in the record (never the token). --no-advertise turns that off.
 
 The token must be at least 16 characters. A source address that sends 10 wrong
 tokens within a minute is refused (HTTP 429, or a closed WebSocket) for five
@@ -72,11 +75,13 @@ import logging
 import os
 import re
 import secrets
+import socket
 import ssl
 import subprocess
 import sys
 import time
 from array import array
+from collections import OrderedDict, deque
 from http import HTTPStatus
 from urllib.parse import parse_qs, quote, urlsplit
 
@@ -93,6 +98,7 @@ log = logging.getLogger("relay")
 PROTOCOL_VERSION = 1
 HELLO = {"app": "soundripple", "kind": "relay", "protocol": PROTOCOL_VERSION}
 NONCE_RE = re.compile(r"[A-Za-z0-9_-]{16,64}")
+NAME_LENGTH = 40
 PROOF_MIN_TOKEN = 24  # a shorter, user-chosen token could be guessed offline from a proof
 
 
@@ -286,9 +292,39 @@ def parse_lan_address(text):
 MDNS_TYPE = "_soundripple._tcp.local."
 
 
-async def advertise(port, host, named=None):
+def clean_name(text):
+    """A display name: no control characters, one space between words, at most NAME_LENGTH long.
+    An empty result falls back to a fixed name."""
+    words = ("".join(c for c in word if c.isprintable()) for word in str(text or "").split())
+    name = " ".join(w for w in words if w)[:NAME_LENGTH].strip()
+    return name or "SoundRipple relay"
+
+
+def own_addresses():
+    """Every IPv4 address of this machine."""
+    try:
+        import ifaddr
+        return {ip.ip for adapter in ifaddr.get_adapters() for ip in adapter.ips if isinstance(ip.ip, str)}
+    except Exception:
+        return set()
+
+
+def host_part(value):
+    """The host name or address of a Host header value, lower case, without port or brackets."""
+    value = str(value or "").strip().lower()
+    if value.startswith("["):
+        end = value.find("]")
+        return value[1:end] if end > 0 else ""
+    if value.count(":") == 1:
+        value = value.split(":")[0]
+    return value.rstrip(".")
+
+
+async def advertise(port, host, named=None, name=None):
     """Announce the relay over mDNS until cancelled. A failure is logged, never raised.
-    The record holds a fixed name, a made-up host name, LAN addresses and the port."""
+    The record holds a fixed service name, a made-up host name, LAN addresses, the port and
+    the display name (never the token, and not this machine's own host name unless that
+    is the display name)."""
     try:
         from zeroconf import IPVersion
         from zeroconf.asyncio import AsyncServiceInfo, AsyncZeroconf
@@ -301,6 +337,7 @@ async def advertise(port, host, named=None):
         # Not this machine's host name, which can carry its owner's name.
         info = AsyncServiceInfo(MDNS_TYPE, "SoundRipple relay." + MDNS_TYPE, port=port,
                                 parsed_addresses=addresses,
+                                properties={"name": clean_name(name), "protocol": str(PROTOCOL_VERSION)},
                                 server=f"soundripple-{secrets.token_hex(4)}.local.")
         zc = AsyncZeroconf(interfaces=addresses, ip_version=IPVersion.V4Only)
         try:
@@ -356,15 +393,16 @@ def make_ssl_context(cert, key):
     return context
 
 
-def source_address(peer, headers):
+def source_address(peer, headers, trust_proxy=False):
     """Who a request is from, as a string. A direct peer is taken as it is (an IPv6 one as
-    its /64, since one machine holds a whole range). A proxy on this machine connects from
-    loopback, so the address it passes on is used instead."""
+    its /64, since one machine holds a whole range). With trust_proxy (--trust-proxy), a
+    proxy on this machine connects from loopback, so the address it passes on is used
+    instead. Without it the headers are never read: anyone can send them."""
     try:
         ip = ipaddress.ip_address(str(peer[0]).split("%")[0])
     except (TypeError, IndexError, ValueError):
         return "unknown"
-    if ip.is_loopback:
+    if ip.is_loopback and trust_proxy:
         passed = headers.get("CF-Connecting-IP") or (headers.get("X-Forwarded-For") or "").split(",")[0]
         try:
             ip = ipaddress.ip_address(passed.strip())
@@ -376,28 +414,40 @@ def source_address(peer, headers):
 
 
 class ProofLimit:
-    """How often a source address may ask /hello for a proof: LIMIT times within WINDOW_S
-    seconds, in memory only."""
+    """How often /hello may give a proof, in memory only: LIMIT times per source address and
+    GLOBAL_LIMIT times in all, within WINDOW_S seconds. The table holds at most MAX_ADDRESSES
+    addresses, the one used longest ago dropped first, and old times are dropped as they
+    are met, so nothing a client sends makes it grow past those bounds."""
     LIMIT = 20
+    GLOBAL_LIMIT = 200
     WINDOW_S = 60
     MAX_ADDRESSES = 1000
 
     def __init__(self, clock=time.monotonic):
         self.clock = clock
-        self.asked = {}  # address -> times of its recent asks
+        self.asked = OrderedDict()  # address -> times of its recent proofs, least recently used first
+        self.given = deque()        # times of the proofs given to anyone
 
     def allow(self, address):
-        """Count an ask and say whether it may be answered with a proof."""
+        """Whether a proof may be given now. If so, it is counted."""
         now = self.clock()
-        if len(self.asked) > self.MAX_ADDRESSES:
-            for other in [a for a, times in self.asked.items() if now - times[-1] >= self.WINDOW_S]:
-                del self.asked[other]
-        recent = [t for t in self.asked.get(address, []) if now - t < self.WINDOW_S]
-        if len(recent) >= self.LIMIT:
-            self.asked[address] = recent
+        while self.given and now - self.given[0] >= self.WINDOW_S:
+            self.given.popleft()
+        if len(self.given) >= self.GLOBAL_LIMIT:
             return False
-        recent.append(now)
-        self.asked[address] = recent
+        times = self.asked.get(address)
+        if times is None:
+            times = self.asked[address] = deque()
+            while len(self.asked) > self.MAX_ADDRESSES:
+                self.asked.popitem(last=False)
+        else:
+            self.asked.move_to_end(address)
+        while times and now - times[0] >= self.WINDOW_S:
+            times.popleft()
+        if len(times) >= self.LIMIT:
+            return False
+        times.append(now)
+        self.given.append(now)
         return True
 
 
@@ -524,7 +574,15 @@ class Relay:
     BROWSE_SCAN_S = 2      # longest a scan from the browser waits for a speaker that is slow to answer
 
     def __init__(self, default_targets, token, volume=None, credentials=None, udp_ports=None, browse=False,
-                 known_file=None):
+                 known_file=None, name=None, allowed_hosts=(), own_hosts=own_addresses, trust_proxy=False):
+        self.name = clean_name(name if name is not None else socket.gethostname())
+        self.trust_proxy = trust_proxy  # read the source address from proxy headers (--trust-proxy)
+        # Host header values that may get a /hello proof: the names and addresses this relay has.
+        self.allowed_hosts = {host_part(h) for h in allowed_hosts}
+        self.allowed_hosts |= {"localhost", "127.0.0.1", "::1", "soundripple", host_part(self.name),
+                               host_part(socket.gethostname())}
+        self.own_hosts = own_hosts
+        self._own = (float("-inf"), frozenset())
         # With browse, a zeroconf browser stays open between scans, so a scan reads what it
         # has already heard instead of listening for five seconds every time.
         self.browse = browse
@@ -744,9 +802,20 @@ class Relay:
         # As bytes: compare_digest refuses text that is not plain ASCII.
         return hmac.compare_digest(supplied.encode(), self.token.encode())
 
-    @staticmethod
-    def _who(connection, request):
-        return source_address(connection.remote_address, request.headers)
+    def _who(self, connection, request):
+        return source_address(connection.remote_address, request.headers, self.trust_proxy)
+
+    def _host_allowed(self, value):
+        """Whether a Host header names this relay: a name it was told, or an address of this machine."""
+        host = host_part(value)
+        if not host:
+            return False
+        if host in self.allowed_hosts:
+            return True
+        now = time.monotonic()
+        if now - self._own[0] > 60:
+            self._own = (now, frozenset(self.own_hosts()))
+        return host in self._own[1]
 
     def _tried(self, connection, request, query):
         """Check a request's token. "limited" means its source address is being refused,
@@ -766,10 +835,10 @@ class Relay:
         if self.bad_tokens.refused(self._who(connection, request)):
             return connection.respond(HTTPStatus.TOO_MANY_REQUESTS, "too many wrong tokens, try again later\n")
         if parts.path == "/hello":
-            hello = dict(HELLO)
+            hello = dict(HELLO, name=self.name)
             nonce = parse_qs(parts.query).get("nonce", [""])[0]
             host = request.headers.get("Host")
-            if (NONCE_RE.fullmatch(nonce) and host and len(self.token) >= PROOF_MIN_TOKEN
+            if (NONCE_RE.fullmatch(nonce) and len(self.token) >= PROOF_MIN_TOKEN and self._host_allowed(host)
                     and self.proof_limit.allow(self._who(connection, request))):
                 hello["proof"] = hello_proof(self.token, nonce, host)
             response = connection.respond(HTTPStatus.OK, json.dumps(hello))
@@ -1176,8 +1245,18 @@ async def main():
                     help="certificate chain (PEM) to serve over TLS, so apps use wss:// (default: plain ws://)")
     ap.add_argument("--tls-key", default=os.environ.get("SOUNDRIPPLE_TLS_KEY"), metavar="FILE",
                     help="private key (PEM) for --tls-cert")
-    ap.add_argument("--advertise", action="store_true",
-                    help="announce the relay on the home network over mDNS (default: off)")
+    ap.add_argument("--advertise", action=argparse.BooleanOptionalAction, default=True,
+                    help="announce the relay on the home network over mDNS, with its display name "
+                         "(default: on, --no-advertise turns it off)")
+    ap.add_argument("--name", default=os.environ.get("SOUNDRIPPLE_NAME"),
+                    help="display name apps show for this relay (default: this machine's host name)")
+    ap.add_argument("--allowed-host", action="append", default=[], metavar="NAME",
+                    help="a host name apps reach this relay by (a MagicDNS or VPN name), so /hello may "
+                         "prove the token for it; repeat for several. This machine's own addresses and "
+                         "--lan-address are allowed already")
+    ap.add_argument("--trust-proxy", action="store_true",
+                    help="read the source address from CF-Connecting-IP or X-Forwarded-For when a proxy "
+                         "on this machine passes it on (default: never believe those headers)")
     ap.add_argument("--lan-address", action="append", type=parse_lan_address, metavar="IP",
                     help="address for --advertise (home network) and --show-setup, instead of the "
                          "ones found; repeat for several")
@@ -1214,7 +1293,10 @@ async def main():
     live_pcm.enable(args.latency_ms, args.buffer_ms, args.prebuffer_ms)
     known_file = os.path.join(os.path.dirname(os.path.abspath(args.credentials)), "known_speakers.json")
     relay = Relay(args.target, args.token, args.volume, load_credentials(args.credentials), args.udp_ports,
-                  browse=True, known_file=known_file)
+                  browse=True, known_file=known_file, name=args.name,
+                  allowed_hosts=[*args.allowed_host, *(args.lan_address or []),
+                                 *([args.host] if args.host not in ("", "0.0.0.0", "::") else [])],
+                  trust_proxy=args.trust_proxy)
     try:
         await relay.scan()
     except Exception:
@@ -1223,7 +1305,7 @@ async def main():
 
     def listening(port):
         if args.advertise:
-            adverts.append(asyncio.create_task(advertise(port, args.host, args.lan_address)))
+            adverts.append(asyncio.create_task(advertise(port, args.host, args.lan_address, relay.name)))
 
     try:
         await run(relay, args.host, args.port, listening, ssl_context)

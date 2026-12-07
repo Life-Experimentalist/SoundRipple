@@ -965,15 +965,15 @@ async def test_advertise():
                                   ("10.1.2.3", None, ["10.1.2.3"]),
                                   ("0.0.0.0", ["10.7.7.7"], ["10.7.7.7"])):
             FakeZeroconf.made.clear()
-            task = asyncio.create_task(r.advertise(8765, host, named))
+            task = asyncio.create_task(r.advertise(8765, host, named, "Test  relay\x07 one"))
             await asyncio.sleep(0.05)
             zc, = FakeZeroconf.made
             info = zc.info
             assert zc.interfaces == want and info.parsed_addresses() == want, (zc.interfaces, want)
             assert (info.type, info.name, info.port) == (
                 "_soundripple._tcp.local.", "SoundRipple relay._soundripple._tcp.local.", 8765), info
-            # no TXT data at all, so nothing to carry the token or anything about the user
-            assert info.properties == {} and info.text in (b"", b"\x00"), (info.properties, info.text)
+            # the display name and the protocol number, nothing else: no token, no addresses
+            assert info.properties == {b"name": b"Test relay one", b"protocol": b"1"}, info.properties
             assert re.fullmatch(r"soundripple-[0-9a-f]{8}\.local\.", info.server), info.server
             assert not zc.closed
             task.cancel()
@@ -1007,7 +1007,7 @@ async def test_failed_advertisement_leaves_the_relay_running():
     reset = StreamContext.reset
     zeroconf.asyncio.AsyncZeroconf, r.pyatv.scan = broken, nothing
     try:
-        for extra, expected in (([], []), (["--advertise"], [["10.0.0.5"]])):
+        for extra, expected in (([], [["10.0.0.5"]]), (["--advertise"], [["10.0.0.5"]]), (["--no-advertise"], [])):
             tried.clear()
             sys.argv = ["relay.py", "--token", "tok-0123456789abc", "--host", "127.0.0.1", "--port", str(port),
                         "--credentials", os.path.join(tempfile.gettempdir(), "soundripple-test-no-such-file"),
@@ -1015,7 +1015,7 @@ async def test_failed_advertisement_leaves_the_relay_running():
             task = asyncio.create_task(r.main())
             await asyncio.sleep(0.5)
             assert not task.done() and await get_devices(port, "tok-0123456789abc") == []
-            assert tried == expected, ("advertising is off unless asked for", tried)
+            assert tried == expected, ("advertising is on unless turned off", tried)
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
     finally:
@@ -1197,11 +1197,12 @@ def test_bad_token_counter():
 
 def test_source_address():
     assert r.source_address(("203.0.113.5", 1234), {}) == "203.0.113.5"
-    # A header is believed only from a proxy on this machine.
-    assert r.source_address(("203.0.113.5", 1234), {"CF-Connecting-IP": "198.51.100.1"}) == "203.0.113.5"
-    assert r.source_address(("127.0.0.1", 1), {"CF-Connecting-IP": "198.51.100.1"}) == "198.51.100.1"
-    assert r.source_address(("::1", 1, 0, 0), {"X-Forwarded-For": "198.51.100.2, 10.0.0.1"}) == "198.51.100.2"
-    assert r.source_address(("127.0.0.1", 1), {"X-Forwarded-For": "not an address"}) == "127.0.0.1"
+    # A header is believed only with --trust-proxy, and then only from a proxy on this machine.
+    assert r.source_address(("203.0.113.5", 1234), {"CF-Connecting-IP": "198.51.100.1"}, True) == "203.0.113.5"
+    assert r.source_address(("127.0.0.1", 1), {"CF-Connecting-IP": "198.51.100.1"}) == "127.0.0.1"
+    assert r.source_address(("127.0.0.1", 1), {"CF-Connecting-IP": "198.51.100.1"}, True) == "198.51.100.1"
+    assert r.source_address(("::1", 1, 0, 0), {"X-Forwarded-For": "198.51.100.2, 10.0.0.1"}, True) == "198.51.100.2"
+    assert r.source_address(("127.0.0.1", 1), {"X-Forwarded-For": "not an address"}, True) == "127.0.0.1"
     assert r.source_address(("2001:db8:1:2:aaaa::1", 1, 0, 0), {}) == "2001:db8:1:2::/64"
     assert r.source_address(None, {}) == "unknown"
 
@@ -1245,7 +1246,10 @@ async def test_wrong_tokens_are_limited():
                     raise AssertionError("a refused address got a WebSocket")
             except InvalidStatus as ex:
                 assert ex.response.status_code == 429, ex.response.status_code
-            # Another source behind a proxy on this machine is not affected.
+            # Proxy headers are not believed unless --trust-proxy is given: still the same source.
+            assert await http_status(port, "right-token-123456", headers={"CF-Connecting-IP": "198.51.100.7"}) == 429
+            # With it, another source behind a proxy on this machine is not affected.
+            relay.trust_proxy = True
             assert await http_status(port, "right-token-123456", headers={"CF-Connecting-IP": "198.51.100.7"}) == 200
     finally:
         logging.getLogger().removeHandler(handler)
@@ -1319,7 +1323,8 @@ async def test_two_devices_share_one_relay():
 
 async def test_hello():
     """GET /hello needs no token, says only what this is, and does not count as a wrong token."""
-    relay = r.Relay([], "right-token-123456")
+    relay = r.Relay([], "right-token-123456", name="Test relay")
+    assert r.Relay([], "t").name == r.clean_name(socket.gethostname()), "the host name unless one is given"
     async with serve(relay.handler, "127.0.0.1", 0, process_request=relay.process_request) as server:
         port = server.sockets[0].getsockname()[1]
 
@@ -1329,7 +1334,7 @@ async def test_hello():
         for _ in range(r.BadTokens.LIMIT + 5):  # more than the wrong-token limit allows
             status, kind, body = await asyncio.to_thread(get, "/hello")
             assert status == 200 and kind == "application/json", (status, kind)
-        assert json.loads(body) == {"app": "soundripple", "kind": "relay", "protocol": r.PROTOCOL_VERSION}, body
+        assert json.loads(body) == dict(r.HELLO, name="Test relay"), body
         assert r.PROTOCOL_VERSION == 1 and "token" not in body
         assert not relay.bad_tokens.misses, relay.bad_tokens.misses
         assert not relay.bad_tokens.refused("127.0.0.1")
@@ -1348,7 +1353,8 @@ async def test_hello_proof():
     """/hello?nonce= proves the relay knows the token, for the host:port the client dialed, and only
     to a token worth proving, and only so often."""
     token = "a-long-enough-token-of-24+chars"
-    relay = r.Relay([], token)
+    relay = r.Relay([], token, name="Test relay", allowed_hosts=["gate-1.example"],
+                    own_hosts=lambda: {"10.1.2.3"})
     async with serve(relay.handler, "127.0.0.1", 0, process_request=relay.process_request) as server:
         port = server.sockets[0].getsockname()[1]
         dialed = f"127.0.0.1:{port}"
@@ -1363,12 +1369,18 @@ async def test_hello_proof():
         want = hmac.new(token.encode(), f"{nonce}|{dialed}".encode(), "sha256").hexdigest()
         assert hello["proof"] == want and r.hello_proof(token, nonce, dialed) == want
         assert token not in json.dumps(hello)
-        assert {k: v for k, v in hello.items() if k != "proof"} == r.HELLO
+        assert {k: v for k, v in hello.items() if k not in ("proof", "name")} == r.HELLO
         other, _ = await asyncio.to_thread(get, "/hello?nonce=" + "b" * 16)
         assert other["proof"] != want, "a new nonce gives a new proof"
         # The proof belongs to the address asked for: one fetched under another Host does not fit.
-        elsewhere, _ = await asyncio.to_thread(get, f"/hello?nonce={nonce}", "10.1.2.3:8765")
-        assert elsewhere["proof"] != want and elsewhere["proof"] == r.hello_proof(token, nonce, "10.1.2.3:8765")
+        # Hosts of this relay get a proof, bound to what was asked; others get none.
+        for allowed in ("10.1.2.3:8765", "10.1.2.3", "Gate-1.example:8765", "LOCALHOST:1", "[::1]:8765", "soundripple"):
+            hello, _ = await asyncio.to_thread(get, f"/hello?nonce={nonce}", allowed)
+            assert hello["proof"] == r.hello_proof(token, nonce, allowed) != want, allowed
+        for refused in ("10.9.9.9:8765", "evil.example", "10.1.2.30:8765", "gate-1.example.evil.net",
+                        "soundripple.evil.net"):
+            hello, _ = await asyncio.to_thread(get, f"/hello?nonce={nonce}", refused)
+            assert "proof" not in hello, refused
         for bad in ("short", "x" * 65, "a%20b" * 8, "a%2Fb" * 8, ""):
             hello, _ = await asyncio.to_thread(get, f"/hello?nonce={bad}")
             assert "proof" not in hello, bad
@@ -1376,13 +1388,13 @@ async def test_hello_proof():
         relay.proof_limit = r.ProofLimit()
         got = [("proof" in (await asyncio.to_thread(get, f"/hello?nonce={nonce}"))[0]) for _ in range(r.ProofLimit.LIMIT + 3)]
         assert got == [True] * r.ProofLimit.LIMIT + [False] * 3, got
-        assert (await asyncio.to_thread(get, "/hello"))[0] == r.HELLO
+        assert (await asyncio.to_thread(get, "/hello"))[0] == dict(r.HELLO, name="Test relay")
     # A user-chosen token under 24 characters could be guessed offline from a proof: none is given.
     weak = r.Relay([], "x" * 23)
     async with serve(weak.handler, "127.0.0.1", 0, process_request=weak.process_request) as server:
         port = server.sockets[0].getsockname()[1]
         hello, _ = await asyncio.to_thread(get, f"/hello?nonce={nonce}")
-        assert "proof" not in hello and hello == r.HELLO
+        assert "proof" not in hello and {k: v for k, v in hello.items() if k != "name"} == r.HELLO
     assert r.PROOF_MIN_TOKEN == 24 and r.MIN_TOKEN_LENGTH < r.PROOF_MIN_TOKEN
 
 
@@ -1393,11 +1405,42 @@ def test_proof_limit_window():
     assert not limit.allow("a") and limit.allow("b"), "per source address"
     now[0] += r.ProofLimit.WINDOW_S + 1
     assert limit.allow("a"), "the window slides"
-    for i in range(r.ProofLimit.MAX_ADDRESSES + 5):
+
+
+def test_proof_limit_memory_and_global_budget():
+    now = [0.0]
+    limit = r.ProofLimit(clock=lambda: now[0])
+    # Many distinct sources cannot grow the table past its cap, whatever the time does.
+    for i in range(r.ProofLimit.MAX_ADDRESSES * 3):
+        limit.allow(f"198.51.{i // 250}.{i % 250}")
+        now[0] += 0.001
+        assert len(limit.asked) <= r.ProofLimit.MAX_ADDRESSES and len(limit.given) <= r.ProofLimit.GLOBAL_LIMIT
+    assert all(len(times) <= r.ProofLimit.LIMIT for times in limit.asked.values())
+    # The least recently used address is the one dropped.
+    limit = r.ProofLimit(clock=lambda: now[0])
+    limit.allow("keep")
+    for i in range(r.ProofLimit.MAX_ADDRESSES - 1):
         limit.allow(f"x{i}")
+        limit.allow("keep")
+        now[0] += 0.4  # slow enough that the budget for everyone is not what stops it
+    limit.allow("new")
+    assert "keep" in limit.asked and "x0" not in limit.asked and len(limit.asked) == r.ProofLimit.MAX_ADDRESSES
+    # The budget for everyone together trips, then recovers as the window passes.
+    limit = r.ProofLimit(clock=lambda: now[0])
+    granted = sum(limit.allow(f"s{i}") for i in range(r.ProofLimit.GLOBAL_LIMIT + 50))
+    assert granted == r.ProofLimit.GLOBAL_LIMIT and not limit.allow("another")
     now[0] += r.ProofLimit.WINDOW_S + 1
-    limit.allow("y")
-    assert len(limit.asked) <= 2, "old addresses are forgotten"
+    assert limit.allow("another")
+
+
+def test_names_and_hosts():
+    assert r.clean_name("  My\tRelay \x00 two ") == "My Relay two"
+    assert r.clean_name("x" * 100) == "x" * r.NAME_LENGTH
+    assert r.clean_name("") == r.clean_name(None) == r.clean_name("\x00\x01") == "SoundRipple relay"
+    for text, want in (("Gate:8765", "gate"), ("10.0.0.5:8765", "10.0.0.5"), ("[::1]:8765", "::1"),
+                       ("host.example.:80", "host.example"), ("soundripple", "soundripple"), ("[bad", ""),
+                       ("", ""), (None, "")):
+        assert r.host_part(text) == want, text
 
 
 def make_certificate(folder):
@@ -1685,6 +1728,8 @@ async def main():
     await test_hello()
     await test_hello_proof()
     test_proof_limit_window()
+    test_proof_limit_memory_and_global_budget()
+    test_names_and_hosts()
     await test_tls()
     await test_tls_flags()
     await test_open_browser()
