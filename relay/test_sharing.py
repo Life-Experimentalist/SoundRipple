@@ -2,6 +2,7 @@
 import asyncio
 import contextlib
 import errno
+import hmac
 import io
 import ipaddress
 import json
@@ -1342,7 +1343,7 @@ async def test_hello():
         assert {k: v for k, v in hello.items() if k != "proof"} == r.HELLO
         _, _, other = await asyncio.to_thread(get, "/hello?nonce=" + "b" * 16)
         assert json.loads(other)["proof"] != want, "a new nonce gives a new proof"
-        for bad in ("short", "x" * 65, "a b" * 8, "a%2Fb" * 8, ""):
+        for bad in ("short", "x" * 65, "a%20b" * 8, "a%2Fb" * 8, ""):
             _, _, body = await asyncio.to_thread(get, f"/hello?nonce={bad}")
             assert "proof" not in json.loads(body), bad
         # A relay without /hello (the one before this change) answered 426 to a plain GET.
