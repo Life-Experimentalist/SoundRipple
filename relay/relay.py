@@ -36,9 +36,12 @@ sessions. Without a delay the --latency-ms, --buffer-ms and --prebuffer-ms
 options apply. GET /hello answers without a token with a fixed JSON body,
 {"app": "soundripple", "kind": "relay", "protocol": 1}. It holds nothing about this
 machine or the network. With ?nonce=RANDOM (16 to 64 letters, digits, - or _) the
-body also has "proof", the hex HMAC-SHA256 of the nonce keyed with the token. An app
-that knows the token checks the proof before it sends the token to an address it
-found by itself, so a lookalike host never receives it. GET /devices?token=SECRET returns the
+body also has "proof", the hex HMAC-SHA256 keyed with the token of the nonce, a "|"
+and the Host header of the request. An app that knows the token checks the proof,
+computed with the host:port it dialed, before it sends the token to an address it
+found by itself, so a lookalike host never receives it. No proof is given for a token
+shorter than 24 characters, nor to a source address that asks more than 20 times a
+minute. GET /devices?token=SECRET returns the
 receivers found on the network as JSON, for a client to offer as a choice. Each
 has name, address, id, model, pairing, model_name (empty if unknown), port (its
 AirPlay RAOP port), default (matches a --target) and in_use (a client of this
@@ -90,6 +93,7 @@ log = logging.getLogger("relay")
 PROTOCOL_VERSION = 1
 HELLO = {"app": "soundripple", "kind": "relay", "protocol": PROTOCOL_VERSION}
 NONCE_RE = re.compile(r"[A-Za-z0-9_-]{16,64}")
+PROOF_MIN_TOKEN = 24  # a shorter, user-chosen token could be guessed offline from a proof
 
 
 def _speakers(found):
@@ -371,6 +375,32 @@ def source_address(peer, headers):
     return str(ip)
 
 
+class ProofLimit:
+    """How often a source address may ask /hello for a proof: LIMIT times within WINDOW_S
+    seconds, in memory only."""
+    LIMIT = 20
+    WINDOW_S = 60
+    MAX_ADDRESSES = 1000
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.asked = {}  # address -> times of its recent asks
+
+    def allow(self, address):
+        """Count an ask and say whether it may be answered with a proof."""
+        now = self.clock()
+        if len(self.asked) > self.MAX_ADDRESSES:
+            for other in [a for a, times in self.asked.items() if now - times[-1] >= self.WINDOW_S]:
+                del self.asked[other]
+        recent = [t for t in self.asked.get(address, []) if now - t < self.WINDOW_S]
+        if len(recent) >= self.LIMIT:
+            self.asked[address] = recent
+            return False
+        recent.append(now)
+        self.asked[address] = recent
+        return True
+
+
 class BadTokens:
     """Wrong tokens per source address, in memory only. An address that sends LIMIT of them
     within WINDOW_S seconds is refused for COOLDOWN_S seconds, even with the right token,
@@ -501,6 +531,7 @@ class Relay:
         self.aiozc = None
         self.browser = None
         self.bad_tokens = BadTokens()
+        self.proof_limit = ProofLimit()
         self.volume = volume
         # Unused (control, timing) UDP port pairs. None leaves pyatv to pick random ports.
         self.free_ports = None if udp_ports is None else {
@@ -737,8 +768,10 @@ class Relay:
         if parts.path == "/hello":
             hello = dict(HELLO)
             nonce = parse_qs(parts.query).get("nonce", [""])[0]
-            if NONCE_RE.fullmatch(nonce):
-                hello["proof"] = hello_proof(self.token, nonce)
+            host = request.headers.get("Host")
+            if (NONCE_RE.fullmatch(nonce) and host and len(self.token) >= PROOF_MIN_TOKEN
+                    and self.proof_limit.allow(self._who(connection, request))):
+                hello["proof"] = hello_proof(self.token, nonce, host)
             response = connection.respond(HTTPStatus.OK, json.dumps(hello))
             del response.headers["Content-Type"]  # respond() adds text/plain, and setting another would be a second
             response.headers["Content-Type"] = "application/json"
@@ -1051,9 +1084,12 @@ def load_credentials(path):
         return {}
 
 
-def hello_proof(token, nonce):
-    """What /hello?nonce=... returns: it shows the relay knows the token without saying it."""
-    return hmac.new(token.encode(), nonce.encode(), "sha256").hexdigest()
+def hello_proof(token, nonce, host):
+    """What /hello?nonce=... returns: it shows the relay knows the token without saying it.
+    The host:port the client dialed is part of it, so a proof fetched through another
+    address does not fit (a proxy that rewrites the Host header gets round that; wss with
+    a pinned certificate is what stops it)."""
+    return hmac.new(token.encode(), f"{nonce}|{host}".encode(), "sha256").hexdigest()
 
 
 def load_known(path):

@@ -1333,19 +1333,6 @@ async def test_hello():
         assert r.PROTOCOL_VERSION == 1 and "token" not in body
         assert not relay.bad_tokens.misses, relay.bad_tokens.misses
         assert not relay.bad_tokens.refused("127.0.0.1")
-        # With a nonce it proves it knows the token, and never says it. Without a good nonce, no proof.
-        nonce = "a1b2c3d4e5f6a7b8"
-        _, _, body = await asyncio.to_thread(get, f"/hello?nonce={nonce}")
-        hello = json.loads(body)
-        want = hmac.new(b"right-token-123456", nonce.encode(), "sha256").hexdigest()
-        assert hello["proof"] == want and r.hello_proof("right-token-123456", nonce) == want
-        assert "right-token-123456" not in body
-        assert {k: v for k, v in hello.items() if k != "proof"} == r.HELLO
-        _, _, other = await asyncio.to_thread(get, "/hello?nonce=" + "b" * 16)
-        assert json.loads(other)["proof"] != want, "a new nonce gives a new proof"
-        for bad in ("short", "x" * 65, "a%20b" * 8, "a%2Fb" * 8, ""):
-            _, _, body = await asyncio.to_thread(get, f"/hello?nonce={bad}")
-            assert "proof" not in json.loads(body), bad
         # A relay without /hello (the one before this change) answered 426 to a plain GET.
         old = r.Relay([], "tok")
         async with serve(old.handler, "127.0.0.1", 0) as other:
@@ -1355,6 +1342,62 @@ async def test_hello():
                 except urllib.error.HTTPError as ex:
                     return ex.code
             assert await asyncio.to_thread(plain) == 426
+
+
+async def test_hello_proof():
+    """/hello?nonce= proves the relay knows the token, for the host:port the client dialed, and only
+    to a token worth proving, and only so often."""
+    token = "a-long-enough-token-of-24+chars"
+    relay = r.Relay([], token)
+    async with serve(relay.handler, "127.0.0.1", 0, process_request=relay.process_request) as server:
+        port = server.sockets[0].getsockname()[1]
+        dialed = f"127.0.0.1:{port}"
+
+        def get(path, host=None):
+            request = urllib.request.Request(f"http://127.0.0.1:{port}{path}", headers={"Host": host} if host else {})
+            with urllib.request.urlopen(request, timeout=5) as response:
+                return json.loads(response.read().decode()), response.read()
+
+        nonce = "a1b2c3d4e5f6a7b8"
+        hello, _ = await asyncio.to_thread(get, f"/hello?nonce={nonce}")
+        want = hmac.new(token.encode(), f"{nonce}|{dialed}".encode(), "sha256").hexdigest()
+        assert hello["proof"] == want and r.hello_proof(token, nonce, dialed) == want
+        assert token not in json.dumps(hello)
+        assert {k: v for k, v in hello.items() if k != "proof"} == r.HELLO
+        other, _ = await asyncio.to_thread(get, "/hello?nonce=" + "b" * 16)
+        assert other["proof"] != want, "a new nonce gives a new proof"
+        # The proof belongs to the address asked for: one fetched under another Host does not fit.
+        elsewhere, _ = await asyncio.to_thread(get, f"/hello?nonce={nonce}", "10.1.2.3:8765")
+        assert elsewhere["proof"] != want and elsewhere["proof"] == r.hello_proof(token, nonce, "10.1.2.3:8765")
+        for bad in ("short", "x" * 65, "a%20b" * 8, "a%2Fb" * 8, ""):
+            hello, _ = await asyncio.to_thread(get, f"/hello?nonce={bad}")
+            assert "proof" not in hello, bad
+        # Asking too often gets no proof (and the plain hello still answers).
+        relay.proof_limit = r.ProofLimit()
+        got = [("proof" in (await asyncio.to_thread(get, f"/hello?nonce={nonce}"))[0]) for _ in range(r.ProofLimit.LIMIT + 3)]
+        assert got == [True] * r.ProofLimit.LIMIT + [False] * 3, got
+        assert (await asyncio.to_thread(get, "/hello"))[0] == r.HELLO
+    # A user-chosen token under 24 characters could be guessed offline from a proof: none is given.
+    weak = r.Relay([], "x" * 23)
+    async with serve(weak.handler, "127.0.0.1", 0, process_request=weak.process_request) as server:
+        port = server.sockets[0].getsockname()[1]
+        hello, _ = await asyncio.to_thread(get, f"/hello?nonce={nonce}")
+        assert "proof" not in hello and hello == r.HELLO
+    assert r.PROOF_MIN_TOKEN == 24 and r.MIN_TOKEN_LENGTH < r.PROOF_MIN_TOKEN
+
+
+def test_proof_limit_window():
+    now = [0.0]
+    limit = r.ProofLimit(clock=lambda: now[0])
+    assert all(limit.allow("a") for _ in range(r.ProofLimit.LIMIT))
+    assert not limit.allow("a") and limit.allow("b"), "per source address"
+    now[0] += r.ProofLimit.WINDOW_S + 1
+    assert limit.allow("a"), "the window slides"
+    for i in range(r.ProofLimit.MAX_ADDRESSES + 5):
+        limit.allow(f"x{i}")
+    now[0] += r.ProofLimit.WINDOW_S + 1
+    limit.allow("y")
+    assert len(limit.asked) <= 2, "old addresses are forgotten"
 
 
 def make_certificate(folder):
@@ -1640,6 +1683,8 @@ async def main():
     await test_responses_never_hold_the_token()
     await test_two_devices_share_one_relay()
     await test_hello()
+    await test_hello_proof()
+    test_proof_limit_window()
     await test_tls()
     await test_tls_flags()
     await test_open_browser()
