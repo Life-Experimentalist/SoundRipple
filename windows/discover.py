@@ -391,11 +391,12 @@ def ask_to_join(host, port, name, timeout=3.0):
 
 def join_home(name=None, browse=browse_mdns, probe=probe_hello, ask=ask_to_join, near=attached):
     """Join the one relay on the home network that offers it: {"host", "port", "name", "line"},
-    or None. Only announcements from a directly attached network count, and with two different
-    relays there nothing is joined: a person should choose."""
+    or None. Only announcements from a directly attached network count, and with offers from two
+    addresses nothing is joined (a copied name proves nothing)
+    so a person should choose."""
     found = probe_all(browse(), False, None, probe, near)
     offering = [(h, p, a) for h, p, a in found if a.get("join")]
-    if len({(a["name"], p) for _, p, a in offering}) != 1:
+    if len({(h, p) for h, p, _ in offering}) != 1:
         return None
     host, port, answer = offering[0]
     key = ask(host, port, clean_name(name or socket.gethostname()))

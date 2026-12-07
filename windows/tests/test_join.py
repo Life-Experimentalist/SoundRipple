@@ -27,6 +27,7 @@ def test_joins_only_the_one_relay_that_offers_it():
     assert joined["line"] == f"ws://192.168.1.9:8765/?token={KEY}"
     assert run({("192.168.1.9", 8765): {"name": "Home", "verified": False}}) is None
     assert run({("192.168.1.9", 8765): yes, ("192.168.1.8", 8765): dict(yes, name="Other")}) is None
+    assert run({("192.168.1.9", 8765): yes, ("192.168.1.8", 8765): yes}) is None  # copied name
 
 
 def test_the_app_saves_the_joined_address_once(tmp_path):
