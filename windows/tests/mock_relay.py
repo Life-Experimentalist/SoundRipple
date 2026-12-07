@@ -5,6 +5,7 @@ each client sent, can send frames such as speaker notices, and can close
 connections with a chosen code.
 """
 import asyncio
+import hmac
 import json
 import threading
 from http import HTTPStatus
@@ -17,10 +18,17 @@ TOKEN = "test-token-123"
 
 class MockRelay:
     def __init__(self, token=TOKEN, devices=None, close_code=None, close_delay=0.0, require_cf=None,
-                 devices_body=None):
+                 devices_body=None, hello="relay", name="Test relay"):
         self.token = token
         self.devices = devices if devices is not None else []
         self.devices_body = devices_body  # raw body to send instead of the JSON list
+        # How GET /hello answers: "relay" as the relay does, with a proof when given a nonce;
+        # "noproof", "wrongproof" and "otherhost" (a proof made for another host:port) are lookalikes
+        # that say hello but fail the check; "old" does not know /hello (the WebSocket server's 426);
+        # anything else is sent as the body.
+        self.hello = hello
+        self.name = name
+        self.hellos = []  # (path, Host header) of every GET /hello
         self.close_code = close_code      # close every client with this code right away
         self.close_delay = close_delay
         self.require_cf = require_cf      # (id, secret) the client must send, or None
@@ -85,6 +93,21 @@ class MockRelay:
 
     def _process_request(self, connection, request):
         parts = urlsplit(request.path)
+        if parts.path == "/hello" and self.hello != "old":
+            self.hellos.append((request.path, request.headers.get("Host")))
+            if self.hello in ("relay", "noproof", "wrongproof", "otherhost"):
+                hello = {"app": "soundripple", "kind": "relay", "protocol": 1, "name": self.name}
+                nonce = (parse_qs(parts.query).get("nonce") or [""])[0]
+                host = request.headers.get("Host", "")
+                if self.hello == "otherhost":
+                    host = "10.9.9.9:1"
+                if nonce and self.hello != "noproof":
+                    key = self.token if self.hello != "wrongproof" else "not-the-token"
+                    hello["proof"] = hmac.new(key.encode(), f"{nonce}|{host}".encode(), "sha256").hexdigest()
+                body = json.dumps(hello)
+            else:
+                body = self.hello
+            return connection.respond(HTTPStatus.OK, body)
         if parts.path != "/devices":
             return None
         query = parse_qs(parts.query)
