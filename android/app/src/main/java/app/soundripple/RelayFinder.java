@@ -1,6 +1,11 @@
 package app.soundripple;
 
 import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.LinkAddress;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
 
@@ -35,6 +40,56 @@ final class RelayFinder {
         return RelayDiscovery.find(saved, Arrays.<RelayDiscovery.Source>asList(
                 port -> byName(port),
                 port -> byMdns(app)));
+    }
+
+    /**
+     * Joins the relay on the Wi-Fi or Ethernet the phone is on, or null. Never over mobile data
+     * or a VPN: the sockets are tied to the local network, and only addresses in its own subnet
+     * are asked.
+     */
+    @SuppressWarnings("deprecation") // getAllNetworks: needed to look underneath a VPN.
+    static RelayDiscovery.Joined join(Context context, String deviceName) {
+        Context app = context.getApplicationContext();
+        ConnectivityManager cm = app.getSystemService(ConnectivityManager.class);
+        for (Network network : cm.getAllNetworks()) {
+            NetworkCapabilities c = cm.getNetworkCapabilities(network);
+            LinkProperties link = cm.getLinkProperties(network);
+            if (c == null || link == null || c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                    || !(c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                    || c.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))) {
+                continue;
+            }
+            RelayDiscovery.Joined joined = RelayDiscovery.joinHome(port -> byMdns(app),
+                    (h, p, s, t) -> RelayDiscovery.probeHello(h, p, s, t,
+                            RelayDiscovery.PROBE_TIMEOUT_MS, network.getSocketFactory()),
+                    (h, p, n) -> RelayDiscovery.askToJoin(h, p, n, 3000, network.getSocketFactory()),
+                    host -> RelayDiscovery.acceptable(host) && onLink(link, host), deviceName);
+            if (joined != null) {
+                return joined;
+            }
+        }
+        return null;
+    }
+
+    private static boolean onLink(LinkProperties link, String host) {
+        byte[] other;
+        try {
+            other = InetAddress.getByName(host).getAddress();  // a literal address: no lookup
+        } catch (java.net.UnknownHostException bad) {
+            return false;
+        }
+        for (LinkAddress mine : link.getLinkAddresses()) {
+            byte[] own = mine.getAddress().getAddress();
+            int bits = mine.getPrefixLength();
+            if (own.length != 4 || other.length != 4 || bits < 8) {
+                continue;
+            }
+            int mask = -1 << (32 - bits);
+            if ((java.nio.ByteBuffer.wrap(own).getInt() & mask) == (java.nio.ByteBuffer.wrap(other).getInt() & mask)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

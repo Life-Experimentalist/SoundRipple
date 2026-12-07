@@ -12,16 +12,21 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.function.Predicate;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import javax.net.SocketFactory;
 import javax.net.ssl.SSLParameters;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
@@ -46,6 +51,8 @@ final class RelayDiscovery {
     static final String LINK_PREFIX = "soundripple://";
     private static final int MAX_BODY = 2048;
     private static final int PROBE_THREADS = 16;
+    /** A key the relay made for one device when it joined: its public id, a dot, the secret. */
+    private static final Pattern DEVICE_KEY = Pattern.compile("(d-[0-9a-f]{12})\\.[A-Za-z0-9_-]{32,64}");
 
     private RelayDiscovery() {
     }
@@ -54,11 +61,35 @@ final class RelayDiscovery {
     static final class Answer {
         final String name;
         final boolean verified;
+        /** The relay would give this phone a key if asked. */
+        final boolean join;
 
         Answer(String name, boolean verified) {
+            this(name, verified, false);
+        }
+
+        Answer(String name, boolean verified, boolean join) {
             this.name = name;
             this.verified = verified;
+            this.join = join;
         }
+    }
+
+    static final class Joined {
+        final String host;
+        final String name;
+        final String line;
+
+        Joined(String host, String name, String line) {
+            this.host = host;
+            this.name = name;
+            this.line = line;
+        }
+    }
+
+    interface Asker {
+        /** The key the relay at this address gave, or null. */
+        String ask(String host, int port, String name);
     }
 
     static final class Target {
@@ -345,26 +376,24 @@ final class RelayDiscovery {
      * itself is never sent.
      */
     static Answer probeHello(String host, int port, boolean secure, String token, int timeoutMs) {
+        return probeHello(host, port, secure, token, timeoutMs, SocketFactory.getDefault());
+    }
+
+    static Answer probeHello(String host, int port, boolean secure, String token, int timeoutMs,
+                             SocketFactory sockets) {
         String dialed = host + ":" + port;
         String nonce = nonce();
-        try (Socket socket = open(host, port, secure, timeoutMs)) {
-            OutputStream out = socket.getOutputStream();
-            out.write(("GET /hello?nonce=" + nonce + " HTTP/1.1\r\nHost: " + dialed
-                    + "\r\nAccept: application/json\r\nConnection: close\r\n\r\n")
-                    .getBytes(StandardCharsets.US_ASCII));
-            out.flush();
-            String raw = new String(readAtMost(socket.getInputStream(), MAX_BODY * 2), StandardCharsets.UTF_8);
-            int split = raw.indexOf("\r\n\r\n");
-            if (split < 0 || !raw.startsWith("HTTP/1.") || raw.length() < 12 || !raw.startsWith("200", 9)) {
-                return null;  // a relay from before /hello answers 426, gets no proof, so no token
-            }
-            Map<String, Object> data = parseFlatJson(raw.substring(split + 4));
+        // A key this phone got by joining names itself, so the relay proves with that key.
+        Matcher mine = DEVICE_KEY.matcher(token == null ? "" : token);
+        String path = "/hello?nonce=" + nonce + (mine.matches() ? "&id=" + mine.group(1) : "");
+        try {
+            Map<String, Object> data = get(sockets, host, port, secure, timeoutMs, path, "");
             if (data == null || !"soundripple".equals(data.get("app")) || !"relay".equals(data.get("kind"))) {
                 return null;
             }
             String name = data.get("name") instanceof String ? cleanName((String) data.get("name")) : "";
             if (token == null) {
-                return new Answer(name, false);
+                return new Answer(name, false, Boolean.TRUE.equals(data.get("join")));
             }
             Object proof = data.get("proof");
             if (proof instanceof String && MessageDigest.isEqual(
@@ -379,6 +408,64 @@ final class RelayDiscovery {
     }
 
     /** The hex HMAC-SHA256, keyed with the token, of nonce, "|" and host:port. */
+    /** The JSON object a GET answers with, or null when the answer is not a 200. */
+    private static Map<String, Object> get(SocketFactory sockets, String host, int port, boolean secure,
+                                           int timeoutMs, String path, String headers) throws IOException {
+        try (Socket socket = open(sockets, host, port, secure, timeoutMs)) {
+            OutputStream out = socket.getOutputStream();
+            out.write(("GET " + path + " HTTP/1.1\r\nHost: " + host + ":" + port + "\r\n" + headers
+                    + "Accept: application/json\r\nConnection: close\r\n\r\n")
+                    .getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+            String raw = new String(readAtMost(socket.getInputStream(), MAX_BODY * 2), StandardCharsets.UTF_8);
+            int split = raw.indexOf("\r\n\r\n");
+            if (split < 0 || !raw.startsWith("HTTP/1.") || raw.length() < 12 || !raw.startsWith("200", 9)) {
+                return null;  // a relay from before /hello answers 426, gets no proof, so no token
+            }
+            return parseFlatJson(raw.substring(split + 4));
+        }
+    }
+
+    /** GET /join: a new key for this phone, or null. The relay decides whether to give one. */
+    static String askToJoin(String host, int port, String name, int timeoutMs, SocketFactory sockets) {
+        try {
+            Map<String, Object> data = get(sockets, host, port, false, timeoutMs,
+                    "/join?name=" + quote(cleanName(name)), "X-SoundRipple-Join: 1\r\n");
+            Object key = data == null ? null : data.get("key");
+            return key instanceof String && DEVICE_KEY.matcher((String) key).matches() ? (String) key : null;
+        } catch (IOException | RuntimeException bad) {
+            return null;
+        }
+    }
+
+    /**
+     * Joins the relay on the network the phone is on, with no token to type. Only addresses
+     * `near` accepts count, and with offers from two addresses nothing is joined (a copied name
+     * proves nothing), so a person chooses.
+     */
+    static Joined joinHome(Source source, Probe probe, Asker asker, Predicate<String> near, String name) {
+        List<Target> targets = new ArrayList<>();
+        for (Target t : new LinkedHashSet<>(source.targets(RELAY_PORT))) {
+            if (near.test(t.host)) {
+                targets.add(t);
+            }
+        }
+        Set<Target> offering = new HashSet<>();
+        Found relay = null;
+        for (Target t : targets) {
+            Answer a = probe.ask(t.host, t.port, false, null);
+            if (a != null && a.join) {
+                offering.add(t);
+                relay = new Found(t.host, t.port, false, a.name, false);
+            }
+        }
+        if (offering.size() != 1) {
+            return null;
+        }
+        String key = asker.ask(relay.host, relay.port, name);
+        return key == null ? null : new Joined(relay.host, relay.name, addressLine(relay, key));
+    }
+
     static String proofFor(String token, String nonce, String dialed) {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
@@ -403,8 +490,9 @@ final class RelayDiscovery {
         return hex.toString();
     }
 
-    private static Socket open(String host, int port, boolean secure, int timeoutMs) throws IOException {
-        Socket plain = new Socket();
+    private static Socket open(SocketFactory sockets, String host, int port, boolean secure, int timeoutMs)
+            throws IOException {
+        Socket plain = sockets.createSocket();
         try {
             plain.connect(new InetSocketAddress(host, port), timeoutMs);
             plain.setSoTimeout(timeoutMs);

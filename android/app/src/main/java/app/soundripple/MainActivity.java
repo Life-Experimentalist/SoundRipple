@@ -377,7 +377,11 @@ public class MainActivity extends AppCompatActivity {
 
     /** Looks for a relay nearby in the background, at most every half minute, never during a cast. */
     private void searchNearby() {
-        if (searching || CaptureService.running || CaptureService.isDirect(prefs)
+        // With nothing saved, a relay on this network may let the phone in by itself. Not when
+        // "This phone" was picked by hand: a fresh install only has it as the default.
+        boolean mayJoin = savedAddresses().isEmpty()
+                && (!CaptureService.isDirect(prefs) || !prefs.contains(CaptureService.PREF_DIRECT));
+        if (searching || CaptureService.running || CaptureService.isDirect(prefs) && !mayJoin
                 || SystemClock.elapsedRealtime() - lastSearch < SEARCH_GAP_MS && lastSearch != 0) {
             return;
         }
@@ -386,20 +390,45 @@ public class MainActivity extends AppCompatActivity {
         List<String> saved = savedAddresses();
         Context app = getApplicationContext();
         new Thread(() -> {
-            List<RelayDiscovery.Found> found;
+            RelayDiscovery.Joined joined = null;
+            List<RelayDiscovery.Found> found = new ArrayList<>();
             try {
-                found = RelayFinder.find(app, saved);
+                if (mayJoin) {
+                    joined = RelayFinder.join(app, android.os.Build.MODEL);
+                }
+                if (joined == null) {
+                    found = RelayFinder.find(app, saved);
+                }
             } catch (RuntimeException failed) {
-                found = new ArrayList<>();
+                // nothing found
             }
+            RelayDiscovery.Joined in = joined;
             List<RelayDiscovery.Found> result = found;
             handler.post(() -> {
                 searching = false;
-                if (!isFinishing() && !isDestroyed()) {
+                if (isFinishing() || isDestroyed()) {
+                    return;
+                }
+                if (in != null && savedAddresses().isEmpty() && !CaptureService.running) {
+                    useJoined(in);
+                } else {
                     showNearby(result);
                 }
             });
         }, "relay-search").start();
+    }
+
+    private void useJoined(RelayDiscovery.Joined relay) {
+        prefs.edit().putString("url", relay.line).putBoolean(CaptureService.PREF_DIRECT, false).apply();
+        urlField.setText(relay.line);
+        modeGroup.check(R.id.modeRelay);
+        problem = "";
+        showConnection();
+        nearby = null;
+        nearbyBox.setVisibility(View.VISIBLE);
+        nearbyButton.setVisibility(View.GONE);
+        String who = relay.name.isEmpty() ? "SoundRipple relay" : relay.name;
+        nearbyText.setText("Connected to " + who + " (" + relay.host + "). Nothing to type.");
     }
 
     private void hideNearby() {

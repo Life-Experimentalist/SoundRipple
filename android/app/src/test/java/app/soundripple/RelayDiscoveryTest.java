@@ -221,6 +221,24 @@ public class RelayDiscoveryTest {
         };
     }
 
+    private static void testJoin() {
+        String key = "d-0123456789ab." + "k".repeat(43);
+        List<String> asked = new ArrayList<>();
+        RelayDiscovery.Probe probe = (h, p, s, t) -> new RelayDiscovery.Answer("Den", false, !h.endsWith(".7"));
+        RelayDiscovery.Asker asker = (h, p, n) -> {
+            asked.add(h);
+            return key;
+        };
+        RelayDiscovery.Joined joined = RelayDiscovery.joinHome(fixed(8765, "10.0.0.9", "10.0.0.7"),
+                probe, asker, h -> true, "Phone");
+        same("joins the one that offers", "ws://10.0.0.9:8765/?token=" + key, joined.line);
+        check("two offering addresses: nothing is joined", RelayDiscovery.joinHome(
+                fixed(8765, "10.0.0.9", "10.0.0.8"), probe, asker, h -> true, "Phone") == null);
+        check("not on this network: nothing is joined", RelayDiscovery.joinHome(
+                fixed(8765, "10.0.0.9"), probe, asker, h -> false, "Phone") == null);
+        same("only the joined relay was asked", Arrays.asList("10.0.0.9"), asked);
+    }
+
     private static void testFind() throws Exception {
         String saved = "ws://10.1.1.1:9999/?token=" + RelayDiscovery.quote(TOKEN);
         // a probe that records what it was asked
@@ -361,6 +379,7 @@ public class RelayDiscoveryTest {
         testLinks();
         testLogin();
         testProbe();
+        testJoin();
         testFind();
         System.out.println(checks + " checks, " + failures + " failed");
         System.exit(failures == 0 ? 0 : 1);
