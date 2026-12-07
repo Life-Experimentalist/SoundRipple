@@ -42,6 +42,15 @@ From any other `https` address:
 $env:SOUNDRIPPLE_SOURCE = "https://example.net/soundripple"; irm "$env:SOUNDRIPPLE_SOURCE/install.ps1" | iex
 ```
 
+### Virtual audio devices (optional)
+
+SoundRipple does not need one. It can capture any Windows output, so a virtual cable such as [VB-CABLE](https://vb-audio.com/Cable/) should work like any other output. VB-CABLE is VB-Audio's donationware, installed separately from their site with admin rights and a restart. SoundRipple does not include it.
+
+- **Keep the PC's own speakers quiet:** make `CABLE Input` the Windows output and leave SoundRipple's Audio source on the system default.
+- **Send one app only:** in Windows Settings, System, Sound, Volume mixer, set that app's output to `CABLE Input`, then choose `CABLE Input` as SoundRipple's Audio source. Everything else keeps playing on the PC.
+
+These steps have not been tried with VB-CABLE yet.
+
 ### Updates
 
 An installed copy asks its saved source for a newer version a minute after it starts, and then once a day. A newer version is installed next to the running one, so what is playing is not interrupted. It takes effect the next time you quit the app from the tray and open it again. A copy run from an `.exe` or straight from the source folder does not update itself.
