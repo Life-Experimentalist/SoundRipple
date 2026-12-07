@@ -230,7 +230,7 @@ footer p{margin:0 0 .4rem;max-width:46ch}
     <a class="brand" href="./" aria-label="SoundRipple, home"><img src="logo.svg" alt="" width="34" height="34">SoundRipple</a>
     <nav aria-label="Main">
       <a href="#ways">Three ways</a>
-      <a href="#away">Away from home</a>
+      <a href="#away">Other networks</a>
       <a href="#tried">What is proven</a>
       <a href="#install">Install</a>
       <a target="_blank" rel="noopener" href="https://github.com/example/soundripple">Source</a>
@@ -313,14 +313,14 @@ footer p{margin:0 0 .4rem;max-width:46ch}
   <div class="wrap">
     <div class="cols">
       <div>
-        <h2>Away from home, nothing is open to the internet</h2>
-        <p class="lede">Only the audio stream has to cross between networks. The AirPlay traffic stays inside your home.</p>
-        <p>You reach the relay the way you would reach any private machine at home: through a VPN you already use, such as Tailscale, Headscale, WireGuard, ZeroTier or a Cloudflare WARP private network.</p>
+        <h2>On another network or VLAN, nothing is open to the internet</h2>
+        <p class="lede">The relay sits next to your speakers. Only the audio stream has to cross between networks, and the AirPlay traffic stays where the speakers are.</p>
+        <p>The usual case is a phone or PC on a different VLAN, guest network or subnet from the speakers. You reach the relay the way you would reach any private machine: routed between the networks, or through a VPN you already use, such as Tailscale, Headscale, WireGuard, ZeroTier or a Cloudflare WARP private network. Playing from outside your home is possible the same way, but it is optional and not what SoundRipple is built around.</p>
         <ul class="rules">
           <li>No public hostname and no router port forward. There is nothing on the internet for anyone to probe.</li>
           <li>The relay will not start with a token shorter than 16 characters, and it refuses a source address for 5 minutes after 10 wrong tokens in a minute.</li>
           <li>The connection is plain <code>ws://</code> unless you give the relay a certificate. Over a VPN the VPN encrypts it. On your home network, someone who can watch it can read the token.</li>
-          <li>The apps take several relay addresses and try them in order, home address first, so the same setup works at home and away.</li>
+          <li>The apps take several relay addresses and try them in order, home address first, so the same setup works on every network you use.</li>
         </ul>
         <p class="caveat">The VPN routes are written up in the docs. None has been tried from a phone yet, and the Cloudflare WARP route has not been tested with SoundRipple at all. Android runs one VPN at a time, so pick the one your phone can keep on.</p>
         <p><a target="_blank" rel="noopener" href="https://github.com/example/soundripple#reaching-the-relay-from-outside">Read how to reach a relay from outside</a></p>
