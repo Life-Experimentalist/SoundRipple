@@ -2,6 +2,12 @@
 
 Android and Windows are versioned separately (the Android app currently builds `versionCode`/`versionName`; the Windows app has its own `VERSION` string), so an entry says which one it's about. Entries start here, at the point this file was added; earlier history is in the git log, not reconstructed here.
 
+## Android 1.17
+
+- With a relay: the app looks for it by the name `soundripple` and by mDNS when it opens, and shows "Relay found". If a token is already saved and the relay proves it knows it, one tap on Connect adds the address and starts casting. Without a saved token the relay is only named.
+- A setup link (`soundripple://setup...`) can be opened on the phone or pasted into the address box. An opened link asks before it saves anything.
+- Tried with automated tests against a stand-in relay. Not yet tried on a phone, over a VPN or against a real relay.
+
 ## Android 1.16
 
 - Closes a small race at the end of a cast where the phone could be left muted after "Silence this phone". Otherwise the same as 1.15. On an emulator the capture received the same level with the stream muted as unmuted; not yet tried on a phone.
