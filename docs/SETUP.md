@@ -1,33 +1,38 @@
 # Setting up SoundRipple
 
-These steps are for people who do not write code. You will type a few commands into a terminal window.
+These steps are for people who do not write code. You will type a few commands into a terminal window. If you would rather have an AI agent do the typing with you, see [AGENT_SETUP.md](AGENT_SETUP.md).
 
-## What a relay is
+## Do you need a relay?
 
-SoundRipple plays the sound of your phone or PC on AirPlay speakers. A relay is a small program that sits in the middle: your phone or PC sends the sound to it, and it passes the sound on to the speakers. It has to run on a computer that is on the same home network as the speakers.
+A relay is a small program on a computer at home. Your phone or PC sends the sound to it, and it passes the sound on to the speakers.
 
-## Do you need one?
+- Windows app: not if the PC is on the same network as the speakers. The app starts in Auto, which uses a relay when one answers and sends the sound itself (the "This PC" mode) when none does. See [the Windows guide](../windows/README.md). You can stop reading here.
+- Android app: not if you choose "This phone (no relay)" and the phone is on the same Wi-Fi as the speakers. This mode is new. On one phone it has started and listed the speakers, but playing sound from it has not been confirmed, so treat it as untested. Pairing a speaker that asks for a code (see the [README](../README.md)) has only been tried with fakes, never on a real phone or TV. Away from that Wi-Fi you need a relay.
 
-- Windows app: no, as long as the PC is on the same network as the speakers. Choose "This PC" under "Send through" (see [the Windows guide](../windows/README.md)). You can stop reading here.
-- Android app: no, if you choose "This phone (no relay)" and the phone is on the same Wi-Fi as the speakers. This mode is new and has never run on a phone, so treat it as untested. It can pair with a speaker that asks for a code (see the [README](../README.md)), but that has only been tried with fakes, never on a real phone or TV. Away from that Wi-Fi, you need a relay.
+A relay also helps when several devices should take turns on the same speakers, or when your PC cannot reach the speakers itself.
 
-A relay is also useful when you want several devices to take turns on the same speakers, or when your PC cannot reach the speakers itself.
+## The short version
 
-## Install it
+On the computer that will be the relay (switched on, on the same network as your speakers):
 
-These steps use the installer. It is made for a computer running Debian or Ubuntu Linux, such as a Raspberry Pi or a mini PC. For another computer, see [Running it by hand](#running-it-by-hand).
+1. Put a copy of the whole SoundRipple folder on it. It needs Debian or Ubuntu Linux (a Raspberry Pi or a mini PC will do), Python 3.11 or newer (`python3 --version` shows it) and internet access during the install. For another system, see [Running it by hand](#running-it-by-hand).
+2. In a terminal, go into that folder and run this as your normal user, without `sudo`:
 
-You need:
+   ```bash
+   bash deploy/install.sh
+   ```
 
-- That computer, switched on and on the same network as your speakers, with internet access during the install.
-- Python 3.11 or newer on it. To check, run `python3 --version`.
-- A copy of the whole SoundRipple folder on it.
+3. Print your addresses:
 
-Open a terminal on that computer, go into the SoundRipple folder and run this as your normal user (do not put `sudo` in front):
+   ```bash
+   ~/soundripple/.venv/bin/python ~/soundripple/relay.py --show-setup
+   ```
 
-```bash
-bash deploy/install.sh
-```
+4. On the phone or PC, copy the address lines into the "Relay addresses" box of the app, choose your speakers and press "Start casting".
+
+The rest of this page explains each step and what to do when one fails.
+
+## Step 2 in detail: the installer
 
 The installer:
 
@@ -41,29 +46,29 @@ If you cannot or do not want to use `sudo`, run `bash deploy/install.sh --user`.
 
 ### Choose your speakers
 
-To see the speakers the relay computer can find:
+You can pick speakers inside the app. To see the ones the relay computer can find:
 
 ```bash
 ~/soundripple/.venv/bin/python ~/soundripple/relay.py --list
 ```
 
-You can pick speakers inside the app. If you also want speakers that play when you pick none, run the installer again and name them:
+To also have speakers that play when you pick none, run the installer again and name them:
 
 ```bash
 bash deploy/install.sh --target "Living Room" --volume 20
 ```
 
-Use `--target` once for each speaker. `--volume` is the speaker volume set when sound starts (20 if you leave it out). Running the installer again keeps your token. It replaces the other settings, so type every option you want to keep each time, including `--user`, `--port` or `--udp-ports` if you used them.
+Use `--target` once for each speaker. `--volume` is the speaker volume set when sound starts (20 if you leave it out). Running the installer again keeps your token but replaces the other settings, so type every option you want to keep each time, including `--user`, `--port` or `--udp-ports` if you used them.
 
 ### Apple TV and pairing
 
-Some receivers, an Apple TV for example, show a code and refuse sound until you pair once. Changing the Apple TV's AirPlay setting to allow anyone on the same network avoids pairing. To pair instead:
+Some receivers, an Apple TV for example, show a code and refuse sound until you pair once. HomePods need no pairing. Changing the Apple TV's AirPlay setting to allow anyone on the same network also avoids it. To pair instead:
 
 ```bash
 ~/soundripple/.venv/bin/python ~/soundripple/pair.py "Receiver name" airplay
 ```
 
-When the TV shows the code, save it in a file named `pair_pin.txt` in the `soundripple` folder. Create the file after the command says it is waiting, using a second terminal window or a text editor. The command waits about two minutes. For example, if the code is 1234:
+When the TV shows the code, save it in a file named `pair_pin.txt` in the `soundripple` folder. Create the file after the command says it is waiting, using a second terminal window or a text editor. The command waits about two minutes. If the code is 1234:
 
 ```bash
 echo 1234 > ~/soundripple/pair_pin.txt
@@ -71,25 +76,19 @@ echo 1234 > ~/soundripple/pair_pin.txt
 
 The result is saved in `soundripple/credentials.json`. Keep that file private. Then restart the relay so it reads it: `sudo systemctl restart soundripple` (with `--user` installs: `systemctl --user restart soundripple`).
 
-## Find your address and token
+## Step 3 in detail: your address and token
 
-On the relay computer, in a terminal window:
-
-```bash
-~/soundripple/.venv/bin/python ~/soundripple/relay.py --show-setup
-```
-
-It prints a warning, a list of the ways it found to reach that computer, and then one address line for each, like this (the warning and a note are left out here):
+`--show-setup` prints a warning, a list of the ways it found to reach the relay computer, and then one address line for each. The warning and a note are left out here:
 
 ```
-  1. 192.168.1.50  Home network or hotspot (Wi-Fi or cable)
-  2. 100.101.102.103  Tailscale
+  1. HOME_ADDRESS  Home network or hotspot (Wi-Fi or cable)
+  2. VPN_ADDRESS  Tailscale
 
-ws://192.168.1.50:8765/?token=YOUR_TOKEN
-ws://100.101.102.103:8765/?token=YOUR_TOKEN
+ws://HOME_ADDRESS:8765/?token=YOUR_TOKEN
+ws://VPN_ADDRESS:8765/?token=YOUR_TOKEN
 ```
 
-Copy all the address lines into the "Relay addresses" box of the app. The app tries them from the top and uses the first one that answers. Then choose your speakers and press "Start casting".
+Copy all the address lines into the app. It tries them from the top and uses the first one that answers.
 
 Good to know:
 
@@ -100,7 +99,7 @@ Good to know:
 - It looks for IPv4 addresses on your home network (including a phone hotspot the relay computer has joined), on the computer's own hotspot, and on Tailscale, Headscale, Cloudflare WARP, WireGuard, ZeroTier, NetBird and other VPN connections. Connections used only by containers and virtual machines are left out. VPNs are recognised by the name of the connection, so one with an unusual name can be missed or get the wrong label.
 - WARP is listed only when it is signed in to a Zero Trust organisation. The standard Cloudflare client, signed in to no team, cannot lead back to your computer. To tell Tailscale from Headscale, and a team sign-in from none, it asks the `tailscale` and `warp-cli` commands on that computer.
 - A listed address has only been found on the relay computer. That does not show your phone can reach it: see [Check that the address works](#check-that-the-address-works).
-- If it finds no address, or not the one you need, name it yourself: `--show-setup --lan-address 192.168.1.50`.
+- If it finds no address, or not the one you need, name it yourself: `--show-setup --lan-address HOME_ADDRESS`, with the relay computer's real address in place of `HOME_ADDRESS`.
 
 Your router may give the relay computer a new address after a while. If the app suddenly cannot reach it, run the command again. A fixed (reserved) address in your router's settings prevents this.
 
@@ -116,12 +115,16 @@ The token is the same everywhere. Only the address changes: it has to be an addr
 
 | How you get home | Address to use | Where to find it if it is not listed |
 |---|---|---|
-| Tailscale or Headscale | The relay computer's tailnet address (starts with `100.`) or its tailnet name | `tailscale ip -4` on the relay computer |
+| Tailscale or Headscale | The relay computer's tailnet address or its tailnet name | `tailscale ip -4` on the relay computer |
 | WireGuard or another VPN | The home address if the VPN carries your home network, otherwise the relay computer's address inside the VPN | Your VPN settings |
 | Cloudflare WARP, with WARP also on the relay computer | The relay computer's WARP address. Your Zero Trust settings have to let your devices reach each other, and send that address through WARP | `--show-setup` |
 | Cloudflare WARP, through a tunnel at home | The private address you added as a route (see below) | Cloudflare dashboard, **Networking** > **Routes** |
 
 A line you add yourself looks like `ws://ADDRESS:8765/?token=YOUR_TOKEN`. Put it under your home line in "Relay addresses". The app tries them from the top. The address of a tunnel route is not on the relay computer, so `--show-setup` cannot find it.
+
+<!-- TODO(lead): VPN discovery facts go here. Say, in plain words, what an app can find by itself
+over a VPN (and what it cannot), once relay/DISCOVERY.md is built and checked. Until then the app
+needs the address typed in, so say nothing that suggests it finds the relay on its own. -->
 
 ### Cloudflare WARP
 
@@ -131,7 +134,7 @@ Turning WARP on does not by itself connect your phone to your home. The steps be
 2. In Zero Trust, add Gateway network rules that allow your own user to reach that address on the relay port only, and block everything else to it. Network rules need the Gateway proxy to be on. Do this before the route exists, because a route alone opens every port on that address to your enrolled devices.
 3. Run a Cloudflare Tunnel (`cloudflared`) on a computer at home that can reach that address. Give it its own tunnel and service if the computer already runs another one. Add no public hostname.
 4. In **Networking** > **Routes**, create a Tunnel CIDR route for that one address (`/32`) through that tunnel.
-5. Make your WARP device profile send that address through WARP. By default WARP leaves private addresses (`10.`, `172.16.` to `172.31.`, `192.168.` and `100.64.` to `100.127.`) out. The setting is under **Zero Trust** > **Team & Resources** > **Devices** > **Device profiles**, then **Split Tunnels**. In Exclude mode, remove the range that holds your address and add back the rest of it. In Include mode, add the address.
+5. Make your WARP device profile send that address through WARP. By default WARP leaves the private address ranges out, so your address is probably excluded. The setting is under **Zero Trust** > **Team & Resources** > **Devices** > **Device profiles**, then **Split Tunnels**. In Exclude mode, remove the range that holds your address and add back the rest of it. In Include mode, add the address.
 
 At home with the default settings, WARP leaves your home address alone, so your home line works with WARP on or off.
 
@@ -159,7 +162,7 @@ Do not give the relay a public web address and do not forward a port to it on yo
 
 The relay protects the token in two ways. It will not start with a token shorter than 16 characters, and it refuses a source address for 5 minutes after 10 wrong tokens within a minute (even if the next one is right). Its log then shows the address and the count, never a token. If you wait out a refusal and it comes back, check what is sending the wrong token. A relay behind a proxy on the same computer reads the real address from the `CF-Connecting-IP` or `X-Forwarded-For` header, and without one all clients behind the proxy share one limit.
 
-If you do need `wss://` and have a certificate your phone trusts for the relay's name, start the relay with `--tls-cert FILE --tls-key FILE` (or set `SOUNDRIPPLE_TLS_CERT` and `SOUNDRIPPLE_TLS_KEY`). Give both or neither. Without them it serves plain `ws://`. A self-signed certificate is not trusted by the phone unless you install it there. For most homes a private VPN is simpler. To use the relay away from home, join your home network with a private VPN such as Tailscale or WireGuard. The main [README](../README.md#reaching-the-relay-from-outside) lists the options.
+If you do need `wss://` and have a certificate your phone trusts for the relay's name, start the relay with `--tls-cert FILE --tls-key FILE` (or set `SOUNDRIPPLE_TLS_CERT` and `SOUNDRIPPLE_TLS_KEY`). Give both or neither. Without them it serves plain `ws://`. A self-signed certificate is not trusted by the phone unless you install it there. For most homes a private VPN is simpler: join your home network with one such as Tailscale or WireGuard. The main [README](../README.md#reaching-the-relay-from-outside) lists the options.
 
 ## Running it by hand
 

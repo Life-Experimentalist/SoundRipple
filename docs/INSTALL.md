@@ -1,18 +1,26 @@
 # Installing and updating the apps
 
-To set up a relay, see [SETUP.md](SETUP.md). Nothing is published online yet, so every command here needs a release that you or someone you trust made.
+Nothing is published online yet, so every command here needs a release that you or someone you trusts made (see [Making a release](#making-a-release)). To set up a relay, see [SETUP.md](SETUP.md).
+
+| You want to cast from | Do this |
+|---|---|
+| A Windows PC | [Install the Windows app](#windows), then open it from the Start menu |
+| An Android phone | [Install the APK](#android) |
+| Either, away from home | Do one of the above, then [set up a relay](SETUP.md) |
 
 ## Windows
 
-The installer runs the app from its source with [uv](https://docs.astral.sh/uv/), so you do not download a SoundRipple `.exe`. It needs no admin rights of its own. It needs internet access to fetch Python packages (and uv itself, if you do not have it, through `winget` or uv's own install script).
+You need a release folder (or an `https` address) that holds `install.ps1`, `version.json` and `soundripple-source.zip`. Then:
 
-It installs from a "source": a folder, or an `https` address, that holds `version.json` and `soundripple-source.zip`.
+1. Open PowerShell and run this, with your own folder in place of `C:\path\to\release`:
 
-From a folder:
+   ```powershell
+   powershell -ExecutionPolicy RemoteSigned -File C:\path\to\release\install.ps1 -Source C:\path\to\release
+   ```
 
-```powershell
-powershell -ExecutionPolicy RemoteSigned -File C:\path\to\release\install.ps1 -Source C:\path\to\release
-```
+2. Open SoundRipple from the Start menu.
+
+That is all. Everything goes into `%LOCALAPPDATA%\SoundRipple`. The installer needs no admin rights of its own. It runs the app from its source with [uv](https://docs.astral.sh/uv/), so you do not download a SoundRipple `.exe`. It needs internet access to fetch Python packages (and uv itself, if you do not have it, through `winget` or uv's own install script).
 
 If a browser downloaded that `install.ps1`, Windows PowerShell refuses to run it because it is not signed ("is not digitally signed"). If you trust where it came from, unblock it once, then run the command above:
 
@@ -33,8 +41,6 @@ From any other `https` address:
 ```powershell
 $env:SOUNDRIPPLE_SOURCE = "https://example.net/soundripple"; irm "$env:SOUNDRIPPLE_SOURCE/install.ps1" | iex
 ```
-
-Then open SoundRipple from the Start menu. Everything goes into `%LOCALAPPDATA%\SoundRipple`.
 
 ### Updates
 
@@ -73,7 +79,10 @@ It packs the last commit of `windows/`, `relay/`, `LICENSE` and `install.ps1`, a
 
 ## Android
 
-Copy the APK to the phone and open it. Android asks you to allow installing apps from the app you opened it with. You need Android 10 or newer on a 64-bit ARM phone.
+You need an APK, an Android 10 or newer phone, and a 64-bit ARM processor (most recent phones). Then:
+
+1. Copy the APK to the phone and open it.
+2. Android asks you to allow installing apps from the app you opened it with. Allow it, then install.
 
 No cable or `adb` is needed. If something goes wrong, tap "Settings" at the top of the app, then "Share debug log", and send the text to whoever is helping you. It holds your phone model, its local addresses, your speaker names and what the app logged. Your token and Cloudflare Access values are taken out, but read it before you post it somewhere public.
 
