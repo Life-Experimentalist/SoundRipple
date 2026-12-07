@@ -34,10 +34,14 @@
       </div>
     </div>
     <p class="help" id="mode-help"></p>
+    <div class="row" id="nearby" hidden>
+      <p class="help" id="nearby-text" role="status"></p>
+      <button type="button" class="btn" id="nearby-connect" hidden>Connect</button>
+    </div>
 
     <div id="relay-fields" hidden>
     <label class="field" for="addresses">Relay addresses</label>
-    <textarea id="addresses" spellcheck="false" placeholder="ws://host:port/?token=..."></textarea>
+    <textarea id="addresses" spellcheck="false" placeholder="ws://host:port/?token=... or a soundripple://setup link"></textarea>
     <p class="help">One ws:// or wss:// address per line. Private routes first: your home address, then your own Tailscale or WARP.</p>
 
     <div class="advanced" id="advanced">

@@ -506,10 +506,47 @@ async function init() {
   poll();
   setInterval(poll, 250);
   loadDevices();
+  findNearby();
   window.addEventListener("focus", () => { if (!running) loadDevices(); });
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", tellTitleBar);
   $("tour-button").addEventListener("click", startTour);
   if (!s.tour_seen) startTour();
+}
+
+// A relay on the home network or the VPN, offered on launch. The token is only ever used
+// for a relay that proved it holds it; a relay found without one asks for its setup link.
+async function findNearby() {
+  let found = null;
+  try {
+    found = await api.find_nearby();
+  } catch (e) {
+    return;
+  }
+  if (!found) return;
+  const ready = found.state === "ready";
+  $("nearby-text").textContent = ready
+    ? "Relay found: " + found.name + " (" + found.host + ")"
+    : "Relay found: " + found.name + " (" + found.host + "). Paste its setup link under Relay addresses to connect.";
+  $("nearby-connect").hidden = !ready;
+  $("nearby").hidden = false;
+}
+
+async function connectNearby() {
+  const text = await api.use_nearby();
+  if (!text) return;
+  $("addresses").value = text;
+  $("nearby").hidden = true;
+  saveSoon();
+  showPhone();
+  onGo();
+}
+
+async function importSetupLink() {
+  const box = $("addresses");
+  if (!box.value.includes("soundripple://")) return;
+  box.value = await api.import_setup(box.value);
+  saveSoon();
+  showPhone();
 }
 
 function toggleAdvanced(open) {
@@ -534,6 +571,8 @@ $("speaker-dialog").addEventListener("close", cancelPairing);
 $("speaker-list").addEventListener("change", showPicked);
 ["addresses", "cf-id", "cf-secret"].forEach((id) => $(id).addEventListener("input", saveSoon));
 $("device").addEventListener("change", saveSoon);
+$("nearby-connect").addEventListener("click", connectNearby);
+$("addresses").addEventListener("input", importSetupLink);
 ["addresses", "cf-id"].forEach((id) => $(id).addEventListener("input", showPhone));
 $("phone-show").addEventListener("click", () => { phoneShown = !phoneShown; showPhone(); });
 ["keep-in-tray", "start-in-tray"].forEach((id) => $(id).addEventListener("change", trayOptionChanged));
