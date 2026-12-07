@@ -2,6 +2,11 @@
 
 Android and Windows are versioned separately (the Android app currently builds `versionCode`/`versionName`; the Windows app has its own `VERSION` string), so an entry says which one it's about. Entries start here, at the point this file was added; earlier history is in the git log, not reconstructed here.
 
+## Android 1.18
+
+- Casting one chosen app no longer switches to all apps. Before, if that app was silent for 4 seconds after Start while another one played, everything was sent.
+- Not yet tried on a phone.
+
 ## Android 1.17
 
 - With a relay: the app looks for it by the name `soundripple` and by mDNS when it opens, and shows "Relay found". If a token is already saved and the relay proves it knows it, one tap on Connect adds the address and starts casting. Without a saved token the relay is only named.
