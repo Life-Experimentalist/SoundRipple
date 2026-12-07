@@ -69,4 +69,4 @@ It lists what it found (home network or hotspot, then VPNs such as Tailscale, He
 
 Ask the user to play something and say whether they hear it. Do not play sound yourself. For problems, read the log with `journalctl -u soundripple -f` (add `--user` for a user service; without `-f`, `-n 100` shows the last lines and ends) and use the troubleshooting table in `docs/SETUP.md`.
 
-`--advertise` announces the relay over mDNS, but no app looks for it yet. Do not tell the user that the app will find the relay by itself.
+The apps can find the relay by themselves on the home network or under the name `soundripple`, but they still need the token once. The user gets both into the app by pasting the `soundripple://setup` link from `--show-setup`.

@@ -122,9 +122,11 @@ The token is the same everywhere. Only the address changes: it has to be an addr
 
 A line you add yourself looks like `ws://ADDRESS:8765/?token=YOUR_TOKEN`. Put it under your home line in "Relay addresses". The app tries them from the top. The address of a tunnel route is not on the relay computer, so `--show-setup` cannot find it.
 
-<!-- TODO(lead): VPN discovery facts go here. Say, in plain words, what an app can find by itself
-over a VPN (and what it cannot), once relay/DISCOVERY.md is built and checked. Until then the app
-needs the address typed in, so say nothing that suggests it finds the relay on its own. -->
+### What the apps can find by themselves
+
+Both apps look for a relay under the name `soundripple` and in the relay's announcement on the home network. The Windows app also asks a local Tailscale or Headscale client for its devices, and looks through the small network of another VPN such as WireGuard or ZeroTier. If you name the relay computer `soundripple` in Tailscale or Headscale (MagicDNS), the phone can find it there too.
+
+Finding a relay gives the app its address, never your token. The app sends the token only after the relay proves it holds the same one. For a first setup, paste the `soundripple://setup` link that `--show-setup` prints: it carries the addresses and the token. This search has not been tried from a phone over a VPN, so keep the address lines as the fallback. If you reach the relay by another name, start it with `--allowed-host NAME`.
 
 ### Cloudflare WARP
 
@@ -160,7 +162,7 @@ Limit every rule to your home network. How to add a rule depends on which firewa
 
 Do not give the relay a public web address and do not forward a port to it on your router. The connection (`ws://`) is not encrypted.
 
-The relay protects the token in two ways. It will not start with a token shorter than 16 characters, and it refuses a source address for 5 minutes after 10 wrong tokens within a minute (even if the next one is right). Its log then shows the address and the count, never a token. If you wait out a refusal and it comes back, check what is sending the wrong token. A relay behind a proxy on the same computer reads the real address from the `CF-Connecting-IP` or `X-Forwarded-For` header, and without one all clients behind the proxy share one limit.
+The relay protects the token in two ways. It will not start with a token shorter than 16 characters, and it refuses a source address for 5 minutes after 10 wrong tokens within a minute (even if the next one is right). Its log then shows the address and the count, never a token. If you wait out a refusal and it comes back, check what is sending the wrong token. For a relay behind a proxy on the same computer, `--trust-proxy` makes it read the real address from the `CF-Connecting-IP` or `X-Forwarded-For` header. Without it, all clients behind the proxy share one limit.
 
 If you do need `wss://` and have a certificate your phone trusts for the relay's name, start the relay with `--tls-cert FILE --tls-key FILE` (or set `SOUNDRIPPLE_TLS_CERT` and `SOUNDRIPPLE_TLS_KEY`). Give both or neither. Without them it serves plain `ws://`. A self-signed certificate is not trusted by the phone unless you install it there. For most homes a private VPN is simpler: join your home network with one such as Tailscale or WireGuard. The main [README](../README.md#reaching-the-relay-from-outside) lists the options.
 
@@ -196,7 +198,7 @@ A relay started by hand does not read `relay.env`. Only `--show-setup` (and the 
 
 ## Announcing the relay on the network
 
-Starting `relay.py` with `--advertise` announces the relay on your home network (mDNS, service type `_soundripple._tcp.local.`). It is off by default, and the installer does not turn it on. No SoundRipple app looks for this announcement yet, so you still have to enter the address yourself. The announcement holds a fixed service name, a made-up host name, the port and the home network addresses. It does not include your token. `--lan-address` chooses the addresses.
+The relay announces itself on your home network (mDNS, service type `_soundripple._tcp.local.`) so the apps can find it. `--no-advertise` turns that off. The announcement holds the display name (`SoundRipple relay` unless you set `--name`, or `--name` on the installer), a made-up host name, the port and the home network addresses. It does not include your token. `--lan-address` chooses the addresses. A relay also answers `GET /hello` without a token, so that apps can tell it is a SoundRipple relay.
 
 ## When something goes wrong
 

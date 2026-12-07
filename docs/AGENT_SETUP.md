@@ -53,16 +53,13 @@ Start by asking what I want to cast from (Windows PC or Android phone), whether 
 ```text
 My SoundRipple relay is installed but the app cannot reach it, finds no speakers, or plays no sound. Read docs/SETUP.md in this folder, especially "When something goes wrong", "Firewall" and "Check that the address works". Help me find the cause one check at a time.
 
-Rules: ask before installing anything or changing any setting. Ask before touching a firewall, show me the exact rule first, and never disable or restart a firewall. Never read, print or repeat my token, and do not open relay.env, credentials.json or the app settings file. I will run any command that prints the token myself and will not paste its output. Do not tell me the app finds the relay by itself.
+Rules: ask before installing anything or changing any setting. Ask before touching a firewall, show me the exact rule first, and never disable or restart a firewall. Never read, print or repeat my token, and do not open relay.env, credentials.json or the app settings file. I will run any command that prints the token myself and will not paste its output. The app may find the relay by itself, but it still needs the token from the setup link.
 
 Start by asking what the app shows, what device I am casting from, and whether I am at home or away.
 ```
 
 ## Away from home
 
-<!-- TODO(lead): VPN discovery. Add a short, plain paragraph here for the agent and the reader once
-the discovery work in relay/DISCOVERY.md is built and checked: what an app can find by itself over a
-VPN, what still has to be typed, and how the agent should explain that. Until then the prompts above
-say the addresses are entered by hand. -->
+The apps can find a relay by the name `soundripple`, by its announcement at home and, on Windows, through Tailscale or another VPN network. They still need the token once, from the setup link. [What the apps can find by themselves](SETUP.md#what-the-apps-can-find-by-themselves) has the details.
 
 For use away from home, the agent will suggest a private VPN you already use, such as Tailscale, Headscale, WireGuard, ZeroTier or a Cloudflare WARP private network. The VPN addresses the setup command lists have not been tried from a phone yet, so the agent should have you check each one on the phone with the test in [Check that the address works](SETUP.md#check-that-the-address-works).
