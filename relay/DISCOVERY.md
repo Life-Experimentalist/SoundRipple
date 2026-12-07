@@ -1,6 +1,6 @@
 # How an app finds the relay over a VPN
 
-Status: decided 7 Dec 2026. The relay side (`GET /hello`, the setup link) and the Windows side are built. Android takes the setup link only.
+Status: decided 7 Dec 2026. The relay side (`GET /hello`, the proof, the setup link) and the Windows side are built. Android takes the setup link only.
 
 ## The problem
 
@@ -9,14 +9,17 @@ At home the relay can announce itself over mDNS (`--advertise`), but mDNS is mul
 ## Rules
 
 1. Discovery finds an address, never the token. The token reaches an app once, through the setup link or by hand. After that, discovery only repairs an address that moved or a saved list that no longer answers.
-2. Every probe is `GET /hello`. It needs no token, so a probe can never trip the wrong-token limit, and the token is sent only to a host that answered hello.
-3. A host counts as a relay when `/hello` returns `{"app": "soundripple", "kind": "relay", "protocol": N}`. A relay from before `/hello` answers 426 (it only speaks WebSocket). That is accepted from the sources below that name one specific machine (the well-known name, VPN peers), and never from a subnet sweep, where a 426 could be any WebSocket server. The token check (`/devices` with the token) still decides in the end.
-4. Probes are short (about 1 s), run in parallel, and stop at the first relay.
+2. Every probe is `GET /hello?nonce=RANDOM`. It needs no token, so a probe can never trip the wrong-token limit.
+3. A host found by discovery gets the token only after it proves it already knows it. The relay answers `/hello?nonce=N` with `proof`, the hex HMAC-SHA256, keyed with the token, of `N|HOST:PORT`, where `HOST:PORT` is the Host header of that request. The app sends the Host header itself, as the host and port it dialed, computes the same value and compares it in constant time. A wrong or missing proof means the token is never sent there, however the host was found. The proof is not the token and cannot be turned back into it.
+4. A relay from before `/hello` answers 426 and gives no proof, so discovery never sends it the token. It stays reachable through a saved address or a setup link, as before. The same goes for a relay whose token is under 24 characters: it gives no proof, because a short chosen token could be guessed offline from one. Tokens made by the relay are far longer.
+5. Only these addresses are probed or accepted, whatever source named them: 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 and 100.64.0.0/10 (Tailscale). Never a public address, loopback or link-local.
+6. With no saved token (a first setup) discovery can list hosts that answer hello, but it has no way to check a proof, so it sends nothing and the app waits for a setup link.
+7. Probes are short (about 1 s), run in parallel, and the first source with an answer wins.
 
 ## What an app tries, in order
 
 1. Its saved addresses. Nothing else runs while one of them answers.
-2. The well-known name `soundripple` on the relay port. It works with Tailscale MagicDNS (the short name resolves when the relay machine is called `soundripple` in the tailnet), with Headscale's MagicDNS, and with any DNS or hosts entry the user adds. It costs one lookup.
+2. The well-known name `soundripple` on the relay port, asked as fully qualified names so a search domain cannot be appended: `soundripple.` and, when the Tailscale client reports its MagicDNS suffix, `soundripple.SUFFIX.`. It works when the relay machine is called `soundripple` in the tailnet (Tailscale or Headscale) and with any DNS or hosts entry the user adds. It costs a lookup, which gives up after two seconds. A name can be made to point anywhere, so an answer only gets probed like any other address.
 3. On a desktop with the Tailscale client (Headscale uses the same client): run `tailscale status --json`, take each online peer (`Peer.*.TailscaleIPs`, `DNSName`) and probe it on the relay port. This works for every tailnet, whatever the machine is called. The client is found only in the folders of PATH and the standard install folder, never in the current folder.
 4. The small subnet of a VPN adapter (WireGuard, ZeroTier, NetBird, other tunnels): only when the adapter's network is a /24 or smaller (254 hosts at most). Bigger ranges, and the 100.64.0.0/10 range Tailscale uses, are never swept. WARP and Zero Trust give a device no subnet it could sweep, so they rely on the saved addresses (the Cloudflare route address, see docs/SETUP.md) or the name.
 
@@ -40,7 +43,15 @@ One relay serves any number of apps with the one token. A speaker has one player
 
 ## What `/hello` holds, and does not
 
-Fixed text only: the app name, the word `relay`, and a protocol number. No host name, no speaker names, no addresses, no token. Anyone who can reach the port learns that a SoundRipple relay is there, which is the point; it still refuses everything else without the token.
+Fixed text only: the app name, the word `relay`, and a protocol number. No host name, no speaker names, no addresses, no token. Anyone who can reach the port learns that a SoundRipple relay is there, which is the point; it still refuses everything else without the token. With a nonce it adds the proof described above, at most 20 times a minute per source address (a source that asks more gets the plain answer without a proof).
+
+## What the proof does and does not give
+
+It stops a host that merely sits at a guessed or resolved address (a name pointed elsewhere, a lookalike service on a VPN peer) from collecting the token: it cannot produce the proof without knowing the token. Binding the proof to the dialed `HOST:PORT` stops a host from forwarding the app's nonce to the real relay and handing back the real answer, as long as the real relay sees the address the app dialed.
+
+It does not stop an attacker who sits on the path and can rewrite the Host header while proxying: they can ask the real relay with the Host the app used and pass its answer on. Over plain `ws://` such an attacker also reads the token off the wire after the check. The fix for that is TLS with a pinned certificate (`wss://`), which anyone who uses the relay over a path that is not a private VPN should turn on. Behind a reverse proxy that rewrites the Host header the proof does not match, so discovery fails closed; saved addresses still work.
+
+Anyone who can reach the port can collect nonce and proof pairs and test token guesses offline, which is why a token under 24 characters gets no proof. Do not choose a short token.
 
 ## Open questions for the owner
 
