@@ -4,7 +4,7 @@ Android and Windows are versioned separately (the Android app currently builds `
 
 ## Android 1.16
 
-- Closes a small race at the end of a cast where the phone could be left muted after "Silence this phone". Otherwise the same as 1.15.
+- Closes a small race at the end of a cast where the phone could be left muted after "Silence this phone". Otherwise the same as 1.15. On an emulator the capture received the same level with the stream muted as unmuted; not yet tried on a phone.
 
 ## Android 1.15
 
