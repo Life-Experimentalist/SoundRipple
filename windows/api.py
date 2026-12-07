@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import capture
 import client
+import discover
 import engine
 
 VERSION = "1.11"
@@ -32,8 +33,10 @@ def phone_relay(address):
 
 class Api:
     def __init__(self, settings_file=None, source_factory=capture.Capture, list_devices=capture.list_devices,
-                 title_bar=None, local_engine=None):
+                 title_bar=None, local_engine=None, finder=discover.find):
         self._file = settings_file
+        self._finder = finder      # looks for a relay near this PC (tests give a fake one)
+        self._nearby = None        # the relay find_nearby last offered, for use_nearby
         self._engine = local_engine or engine.Engine()  # starts only when first used
         self._source_factory = source_factory
         self._list_devices = list_devices
@@ -79,6 +82,8 @@ class Api:
 
     def _merge_settings(self, values):
         merged = dict(self._settings)
+        if isinstance(values, dict) and isinstance(values.get("addresses"), str):
+            values = dict(values, addresses=discover.expand_setup_links(values["addresses"]))
         for key, default in client.DEFAULT_SETTINGS.items():
             value = values.get(key, merged[key]) if isinstance(values, dict) else merged[key]
             if type(value) is type(default):  # exact, so True does not pass for a number
@@ -162,6 +167,47 @@ class Api:
         if found:  # an empty list is more likely a missed scan than no speakers at all
             self.save_settings({"known_speakers": {d["name"]: d.get("model") or "" for d in found}})
         return {"devices": found, "error": error, "via": via}
+
+    # A relay nearby (home network or VPN), offered on launch
+
+    def find_nearby(self):
+        """Look for a relay this PC does not have yet. Returns None, or {name, host, state}:
+        "ready" when it proved it knows the saved token (use_nearby then connects with one click),
+        "needs_setup" when it was found but there is no token for it yet (paste its setup link).
+        Blocks for a few seconds, so call it with await. The token is never sent to a host
+        that did not prove it holds it."""
+        saved = client.split_addresses(self._settings["addresses"])
+        try:
+            found = self._finder(saved)
+        except Exception:
+            return None
+        known = {urlsplit(a).hostname for a in saved}
+        found = [r for r in found if r["host"] not in known]
+        if not found:
+            self._nearby = None
+            return None
+        relay = found[0]
+        login = discover.saved_login(saved)
+        self._nearby = relay if relay["verified"] and login else None
+        if self._nearby:
+            self._nearby = dict(relay, line=discover.address_line(relay, login[0]))
+        return {"name": relay["name"], "host": relay["host"],
+                "state": "ready" if self._nearby else "needs_setup"}
+
+    def use_nearby(self):
+        """Put the relay find_nearby offered first in the saved addresses. Returns the new
+        addresses text, or an empty string when there is nothing to use."""
+        if not self._nearby:
+            return ""
+        with self._save_lock:
+            lines = [self._nearby["line"], *client.split_addresses(self._settings["addresses"])]
+            text = "\n".join(lines)
+            self._merge_settings({"addresses": text})
+        return self._settings["addresses"]
+
+    def import_setup(self, text):
+        """The address box text with any soundripple:// setup link replaced by its address lines."""
+        return discover.expand_setup_links(str(text))
 
     # Set up your phone
 

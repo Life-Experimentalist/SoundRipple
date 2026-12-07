@@ -326,3 +326,68 @@ def test_looking_for_the_relay_is_shown_and_closing_meanwhile_starts_nothing(tmp
     a.start({"mode": "auto", "addresses": "ws://127.0.0.1:1/?token=x"})
     assert seen == [api_module.LOOKING]
     assert not a.get_status()["running"] and a._streamer is None
+
+
+# A relay found nearby on launch
+
+NEARBY_LINK = "soundripple://setup?v=1&token=" + "t" * 30 + "&tls=0&host=100.64.0.7%3A8765"
+
+
+def finder(*relays):
+    asked = []
+
+    def find(saved):
+        asked.append(list(saved))
+        return list(relays)
+    find.asked = asked
+    return find
+
+
+def nearby_api(tmp_path, *relays, saved=""):
+    a = api_module.Api(str(tmp_path / "settings.json"), local_engine=FakeEngine(), finder=finder(*relays))
+    a.save_settings({"addresses": saved})
+    return a
+
+
+def seen(host="100.64.0.7", verified=True, name="Test relay"):
+    return {"host": host, "port": 8765, "secure": False, "name": name, "verified": verified}
+
+
+def test_a_verified_relay_is_offered_and_one_call_connects(tmp_path):
+    old = "ws://192.168.1.50:8765/?token=" + "t" * 30
+    a = nearby_api(tmp_path, seen(), saved=old)
+    assert a.find_nearby() == {"name": "Test relay", "host": "100.64.0.7", "state": "ready"}
+    assert a._finder.asked == [[old]]
+    text = a.use_nearby()
+    assert text.split() == ["ws://100.64.0.7:8765/?token=" + "t" * 30, old]
+    assert a.get_state()["settings"]["addresses"] == text
+    assert a.find_nearby() is None, "now it is saved, so it is not offered again"
+
+
+def test_a_relay_without_a_token_is_listed_but_not_connected(tmp_path):
+    a = nearby_api(tmp_path, seen(verified=False))
+    assert a.find_nearby() == {"name": "Test relay", "host": "100.64.0.7", "state": "needs_setup"}
+    assert a.use_nearby() == "" and a.get_state()["settings"]["addresses"] == ""
+    # A relay that did not prove the token is never turned into an address, even with a saved token.
+    b = nearby_api(tmp_path, seen(verified=False), saved="ws://h:1/?token=" + "t" * 30)
+    assert b.find_nearby()["state"] == "needs_setup" and b.use_nearby() == ""
+
+
+def test_nothing_nearby_or_a_failing_search_offers_nothing(tmp_path):
+    assert nearby_api(tmp_path).find_nearby() is None
+    a = nearby_api(tmp_path, seen(), saved="ws://100.64.0.7:8765/?token=" + "t" * 30)
+    assert a.find_nearby() is None and a.use_nearby() == ""
+
+    def broken(saved):
+        raise OSError("no network")
+    a._finder = broken
+    assert a.find_nearby() is None
+
+
+def test_a_setup_link_in_the_address_box_becomes_address_lines(tmp_path):
+    a = nearby_api(tmp_path)
+    assert a.import_setup(NEARBY_LINK) == "ws://100.64.0.7:8765/?token=" + "t" * 30
+    assert a.import_setup("ws://h:1/?token=x") == "ws://h:1/?token=x"
+    a.save_settings({"addresses": NEARBY_LINK})
+    assert a.get_state()["settings"]["addresses"] == "ws://100.64.0.7:8765/?token=" + "t" * 30
+    assert a.find_nearby() is None  # the finder has nothing, and saving the link did not look anywhere
