@@ -145,7 +145,7 @@ def probe_hello(host, port, secure=False, token=None, timeout=PROBE_TIMEOUT):
             return None
         name = clean_name(data.get("name")) if isinstance(data.get("name"), str) else ""
         if token is None:
-            return {"name": name, "verified": False, "join": data.get("join") is True}
+            return {"name": name, "verified": False, **({"join": True} if data.get("join") is True else {})}
         proof = data.get("proof")
         want = hmac.new(token.encode(), f"{nonce}|{dialed}".encode(), "sha256").hexdigest()
         if isinstance(proof, str) and hmac.compare_digest(proof.encode(), want.encode()):

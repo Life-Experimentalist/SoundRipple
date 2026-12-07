@@ -1688,6 +1688,12 @@ def test_who_may_join():
     assert not may("192.168.1.20", {"Host": "192.168.1.11:8765"})
     for header in r.join.NOT_DIRECT:
         assert not may("192.168.1.20", dict(host, **{header: "x"})), header
+    assert not r.join.eligible(("192.168.1.1", 1), host, lan, own, {"192.168.1.1"})  # the router
+    with tempfile.TemporaryDirectory() as folder:
+        table = os.path.join(folder, "route")
+        with open(table, "w") as f:
+            print("Iface Destination Gateway", "eth0 00000000 0101A8C0", "eth0 0001A8C0 00000000", sep=chr(10), file=f)
+        assert r.join.gateways(table) == {"192.168.1.1"}
     adapter = types.SimpleNamespace(
         name="eth0", nice_name="eth0", ips=[types.SimpleNamespace(ip="192.168.1.10", network_prefix=24, nice_name="eth0")])
     assert r.lan_networks([adapter]) == lan

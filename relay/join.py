@@ -19,7 +19,22 @@ NOT_DIRECT = ("CF-Connecting-IP", "CF-Ray", "X-Forwarded-For", "X-Forwarded-Host
               "Forwarded", "Via", "Origin", "Referer", "Sec-Fetch-Site", "Sec-Fetch-Mode")
 
 
-def eligible(peer, headers, lan, own):
+def gateways(path="/proc/net/route"):
+    """The routers of this machine (Linux; empty elsewhere). A router that forwards VPN or
+    outside traffic under its own address would otherwise look like a device at home."""
+    found = set()
+    try:
+        with open(path, encoding="ascii") as f:
+            for line in f.readlines()[1:]:
+                value = int(line.split()[2], 16)
+                if value:  # little endian in the file
+                    found.add(str(ipaddress.ip_address(value.to_bytes(4, "little"))))
+    except (OSError, ValueError, IndexError, OverflowError):
+        pass
+    return found
+
+
+def eligible(peer, headers, lan, own, routers=frozenset()):
     """Whether a request comes straight from a device on the home network. lan is this
     machine's home addresses as (address, prefix length); own is every address it has.
     Only the TCP peer counts: a header can say anything."""
@@ -32,7 +47,7 @@ def eligible(peer, headers, lan, own):
     except (TypeError, IndexError, ValueError):
         return False
     # Our own address is where a tunnel or proxy on this machine connects from.
-    if ip.is_loopback or str(ip) in own:
+    if ip.is_loopback or str(ip) in own or str(ip) in routers:
         return False
     # The app must have dialed a home address of ours, and sit on that same network.
     return any(str(host) == address and ip in ipaddress.ip_network(f"{address}/{prefix}", strict=False)

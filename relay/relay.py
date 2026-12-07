@@ -823,7 +823,7 @@ class Relay:
         if self.devices_joined is None or self.trust_proxy:
             return False
         try:
-            return join.eligible(connection.remote_address, request.headers, self.lan(), self.own_hosts())
+            return join.eligible(connection.remote_address, request.headers, self.lan(), self.own_hosts(), join.gateways())
         except Exception:
             log.exception("Could not read this machine's network addresses")
             return False

@@ -25,7 +25,7 @@ def test_joins_only_the_one_relay_that_offers_it():
     yes = {"name": "Home", "verified": False, "join": True}
     joined = run({("192.168.1.9", 8765): yes})
     assert joined["line"] == f"ws://192.168.1.9:8765/?token={KEY}"
-    assert run({("192.168.1.9", 8765): dict(yes, join=False)}) is None
+    assert run({("192.168.1.9", 8765): {"name": "Home", "verified": False}}) is None
     assert run({("192.168.1.9", 8765): yes, ("192.168.1.8", 8765): dict(yes, name="Other")}) is None
 
 
