@@ -136,8 +136,6 @@ public class CaptureService extends Service {
 
     private MediaProjection projection;
     private AudioRecord record;
-    private volatile AudioRecord probe;          // unfiltered twin used to detect a scope mismatch
-    private static final long WIDEN_AFTER_MS = 4000;
     private Thread captureThread;
     private volatile WebSocket socket;
     private volatile boolean connected = false;
@@ -287,11 +285,6 @@ public class CaptureService extends Service {
         try {
             int uid = intent.getIntExtra(EXTRA_UID, -1);
             record = buildRecord(uid);
-            if (uid >= 0) {
-                // Same projection without the app filter: if the filtered one stays silent
-                // while this one hears sound, the choice made in Android's own dialog wins.
-                probe = buildRecord(-1);
-            }
         } catch (Exception | Error e) {
             shutdown("Could not start audio capture: " + e.getMessage());
             stopSelf();
@@ -861,16 +854,10 @@ public class CaptureService extends Service {
         long started = System.currentTimeMillis();
         long lastLoud = started;
         boolean everLoud = false;
-        byte[] pbuf = new byte[4096];
-        long probeLoud = 0;
         long lastVolumeCheck = 0;
         long lastAliveMark = started;
-        boolean widened = false;
         try {
             record.startRecording();
-            if (probe != null) {
-                probe.startRecording();
-            }
             while (running) {
                 int n = record.read(buf, 0, buf.length);
                 if (n <= 0) {
@@ -902,25 +889,6 @@ public class CaptureService extends Service {
                     } catch (RuntimeException ignored) {
                     }
                 }
-                if (probe != null) {
-                    int pn = probe.read(pbuf, 0, pbuf.length, AudioRecord.READ_NON_BLOCKING);
-                    if (pn > 0 && peakOf(pbuf, pn) > 8) {
-                        probeLoud = now;
-                    }
-                    if (everLoud) {
-                        // The chosen app is being heard, the probe is not needed.
-                        probe.release();
-                        probe = null;
-                    } else if (probeLoud > 0 && now - started > WIDEN_AFTER_MS) {
-                        // Silent for the chosen app, but sound exists in what Android allowed.
-                        record.stop();
-                        record.release();
-                        record = probe;
-                        probe = null;
-                        widened = true;
-                        continue;
-                    }
-                }
                 WebSocket ws = socket;
                 if (!connected || ws == null) {
                     continue;
@@ -928,15 +896,15 @@ public class CaptureService extends Service {
                 if (now - lastLoud > SILENCE_PAUSE_MS) {
                     showStatus(!everLoud && now - started > NO_AUDIO_WARN_MS
                             ? "Connected, but no sound captured. Is the chosen app playing? "
-                                    + "Some apps block capture, or pick All apps."
+                                    + "If Android asked what to share, choose the entire screen. "
+                                    + "Some apps block capture."
                             : "Connected to " + connectedTo + ", no audio playing");
                     continue;
                 }
                 if (ws.queueSize() < MAX_QUEUE_BYTES) {
                     ws.send(ByteString.of(buf, 0, n));
                 }
-                showStatus("Streaming to " + connectedTo + ", level " + (peak * 100 / 32768) + "%"
-                        + (widened ? " (using what you picked in Android's dialog)" : ""));
+                showStatus("Streaming to " + connectedTo + ", level " + (peak * 100 / 32768) + "%");
             }
         } catch (Exception e) {
             status = "Capture error: " + e.getMessage();
@@ -969,13 +937,6 @@ public class CaptureService extends Service {
             }
             record.release();
             record = null;
-        }
-        if (probe != null) {
-            try {
-                probe.release();
-            } catch (Exception ignored) {
-            }
-            probe = null;
         }
         if (projection != null) {
             // Cleared first, so the onStop callback sees that this one is no longer current.

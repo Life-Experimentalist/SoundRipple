@@ -705,8 +705,8 @@ public class MainActivity extends AppCompatActivity {
                 : "Only the sound of " + label + " is sent, the rest stays on the phone."
                         // The choice in Android's own prompt only exists from Android 14.
                         + (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
-                        ? " Android also asks what to share when you press Start: if you pick a "
-                        + "different app there, that one is cast instead." : ""));
+                        ? " Android also asks what to share when you press Start: choose the "
+                        + "entire screen. The app picked here is still the only one sent." : ""));
     }
 
     private void addChosen(ViewGroup box, Drawable picture, String name) {
