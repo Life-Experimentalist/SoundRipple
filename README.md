@@ -78,7 +78,7 @@ This section is about casting through a relay. For the Android app without one, 
 Give the app the relay's address, one per line, tried in order:
 
 ```
-ws://192.168.1.50:8765/?token=YOUR_TOKEN
+ws://HOME_ADDRESS:8765/?token=YOUR_TOKEN
 ws://relay.your-tailnet.ts.net:8765/?token=YOUR_TOKEN
 ```
 
