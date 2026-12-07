@@ -1670,6 +1670,81 @@ async def test_open_browser():
         BrowserZeroconf.made.clear()
 
 
+def test_who_may_join():
+    lan, own = [("192.168.1.10", 24)], {"192.168.1.10", "100.64.0.1", "127.0.0.1"}
+    host = {"Host": "192.168.1.10:8765"}
+
+    def may(peer, headers=host):
+        return r.join.eligible((peer, 1), headers, lan, own)
+
+    assert may("192.168.1.20")
+    assert not may("127.0.0.1")          # a tunnel or proxy on this machine
+    assert not may("192.168.1.10")       # the same, by our own address
+    assert not may("192.168.2.20")       # another network, routed in
+    assert not may("100.64.0.9")         # a VPN
+    assert not may("8.8.8.8")
+    assert not may("192.168.1.20", {})
+    assert not may("192.168.1.20", {"Host": "soundripple:8765"})   # a name could be rebound
+    assert not may("192.168.1.20", {"Host": "192.168.1.11:8765"})
+    for header in r.join.NOT_DIRECT:
+        assert not may("192.168.1.20", dict(host, **{header: "x"})), header
+    adapter = types.SimpleNamespace(
+        name="eth0", nice_name="eth0", ips=[types.SimpleNamespace(ip="192.168.1.10", network_prefix=24, nice_name="eth0")])
+    assert r.lan_networks([adapter]) == lan
+
+
+def test_joined_devices_file():
+    with tempfile.TemporaryDirectory() as folder:
+        path = os.path.join(folder, "devices.json")
+        now = [1000.0]
+        devices = r.join.Devices(path, clock=lambda: now[0])
+        keys = [devices.add("Phone", "192.168.1.20") for _ in range(devices.PER_SOURCE + 1)]
+        assert keys[-1] is None and len(set(keys[:-1])) == devices.PER_SOURCE
+        again = r.join.Devices(path)
+        assert again.accepts(keys[0]) and not again.accepts(keys[0][:-1] + "!") and not again.accepts("")
+        assert all(key not in str(again.listing()) for key in keys[:-1])
+        assert devices.forget(keys[0].split(".")[0])
+        assert not again.accepts(keys[0]) and again.accepts(keys[1])  # no restart needed
+        devices.MOST = len(devices.listing())
+        now[0] += 7200
+        assert devices.add("Another", "192.168.1.21") is None
+
+
+async def test_join_over_http():
+    with tempfile.TemporaryDirectory() as folder:
+        devices = r.join.Devices(os.path.join(folder, "devices.json"))
+        relay = r.Relay([], "t" * 32, devices=devices)
+
+        async def get(port, path, headers=None):
+            reader, writer = await asyncio.open_connection("127.0.0.1", port)
+            lines = [f"GET {path} HTTP/1.1", f"Host: 127.0.0.1:{port}", "Connection: close"]
+            lines += [f"{k}: {v}" for k, v in (headers or {}).items()]
+            writer.write(("\r\n".join(lines) + "\r\n\r\n").encode())
+            head, _, body = (await reader.read()).partition(b"\r\n\r\n")
+            writer.close()
+            return int(head.split()[1]), body.decode()
+
+        async with serve(relay.handler, "127.0.0.1", 0, process_request=relay.process_request) as server:
+            port = server.sockets[0].getsockname()[1]
+            asked = {r.join.HEADER: "1"}
+            # This computer is not the home network, so the real check refuses it.
+            assert (await get(port, "/join?name=x", asked))[0] == 403
+            assert json.loads((await get(port, "/hello"))[1]).get("join") is None
+            relay._may_join = lambda connection, request: True
+            assert (await get(port, "/join?name=x"))[0] == 403  # a web page cannot send the header
+            status, body = await get(port, "/join?name=Kitchen+phone", asked)
+            assert status == 200
+            key = json.loads(body)["key"]
+            assert [d[1] for d in devices.listing()] == ["Kitchen phone"]
+            hello = json.loads((await get(port, f"/hello?nonce={'n' * 32}&id={key.split('.')[0]}"))[1])
+            assert hello["proof"] == r.hello_proof(key, "n" * 32, f"127.0.0.1:{port}")
+            unknown = json.loads((await get(port, f"/hello?nonce={'n' * 32}&id=d-000000000000"))[1])
+            assert "proof" not in unknown
+            assert relay._token_ok({"token": [key]}) and relay._token_ok({"token": ["t" * 32]})
+            devices.forget(key.split(".")[0])
+            assert not relay._token_ok({"token": [key]})
+
+
 async def main():
     r.Relay._play = fake_play
     relay = r.Relay([], "tok")
@@ -1762,6 +1837,9 @@ async def main():
     await test_tls()
     await test_tls_flags()
     await test_open_browser()
+    test_who_may_join()
+    test_joined_devices_file()
+    await test_join_over_http()
     print("ok")
 
 

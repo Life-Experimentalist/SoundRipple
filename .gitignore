@@ -28,3 +28,5 @@ local.properties
 .remember/
 spike/
 releases/
+devices.json
+devices.json.tmp

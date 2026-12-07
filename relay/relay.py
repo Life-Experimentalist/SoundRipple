@@ -88,6 +88,7 @@ import pyatv
 from pyatv.const import DeviceModel, PairingRequirement, Protocol
 from websockets.asyncio.server import serve
 
+import join
 import live_pcm
 
 log = logging.getLogger("relay")
@@ -306,6 +307,16 @@ def own_addresses():
         return {ip.ip for adapter in ifaddr.get_adapters() for ip in adapter.ips if isinstance(ip.ip, str)}
     except Exception:
         return set()
+
+
+def lan_networks(adapters=None):
+    """This machine's home addresses as (address, prefix length), for joining."""
+    if adapters is None:
+        import ifaddr
+        adapters = list(ifaddr.get_adapters())
+    wanted = set(lan_addresses(adapters))
+    return [(ip.ip, ip.network_prefix) for a in adapters for ip in a.ips
+            if isinstance(ip.ip, str) and ip.ip in wanted]
 
 
 def host_part(value):
@@ -573,7 +584,9 @@ class Relay:
     BROWSE_SCAN_S = 2      # longest a scan from the browser waits for a speaker that is slow to answer
 
     def __init__(self, default_targets, token, volume=None, credentials=None, udp_ports=None, browse=False,
-                 known_file=None, name=None, allowed_hosts=(), own_hosts=own_addresses, trust_proxy=False):
+                 known_file=None, name=None, allowed_hosts=(), own_hosts=own_addresses, trust_proxy=False, devices=None, lan=lan_networks):
+        self.devices_joined = devices  # join.Devices, or None when joining is off
+        self.lan = lan
         self.name = clean_name(name)  # a fixed name unless the operator gives one (--name)
         self.trust_proxy = trust_proxy  # read the source address from proxy headers (--trust-proxy)
         # Host header values that may get a /hello proof: "soundripple" (the well-known name the apps
@@ -800,7 +813,20 @@ class Relay:
     def _token_ok(self, query):
         supplied = (query.get("token") or [""])[0]
         # As bytes: compare_digest refuses text that is not plain ASCII.
-        return hmac.compare_digest(supplied.encode(), self.token.encode())
+        if hmac.compare_digest(supplied.encode(), self.token.encode()):
+            return True
+        return self.devices_joined is not None and self.devices_joined.accepts(supplied)
+
+    def _may_join(self, connection, request):
+        """Whether this request comes from a device on the home network and joining is on.
+        Behind a proxy (--trust-proxy) nobody can tell where a request came from."""
+        if self.devices_joined is None or self.trust_proxy:
+            return False
+        try:
+            return join.eligible(connection.remote_address, request.headers, self.lan(), self.own_hosts())
+        except Exception:
+            log.exception("Could not read this machine's network addresses")
+            return False
 
     def _who(self, connection, request):
         return source_address(connection.remote_address, request.headers, self.trust_proxy)
@@ -850,17 +876,27 @@ class Relay:
         if self.bad_tokens.refused(self._who(connection, request)):
             return connection.respond(HTTPStatus.TOO_MANY_REQUESTS, "too many wrong tokens, try again later\n")
         if parts.path == "/hello":
+            query = parse_qs(parts.query)
             hello = dict(HELLO, name=self.name)
-            nonce = parse_qs(parts.query).get("nonce", [""])[0]
+            if self._may_join(connection, request):
+                hello["join"] = True
+            nonce = query.get("nonce", [""])[0]
             host = request.headers.get("Host")
-            if (NONCE_RE.fullmatch(nonce) and len(self.token) >= PROOF_MIN_TOKEN
+            ident = query.get("id", [""])[0]
+            # The proof is keyed with what the app holds: the token, or its own device key.
+            secret = self.token
+            if ident:
+                secret = (self.devices_joined and self.devices_joined.key_of(ident)) or ""
+            if (NONCE_RE.fullmatch(nonce) and len(secret) >= PROOF_MIN_TOKEN
                     and self._host_allowed(host, self._loopback(connection))
                     and self.proof_limit.allow(self._who(connection, request))):
-                hello["proof"] = hello_proof(self.token, nonce, host)
+                hello["proof"] = hello_proof(secret, nonce, host)
             response = connection.respond(HTTPStatus.OK, json.dumps(hello))
             del response.headers["Content-Type"]  # respond() adds text/plain, and setting another would be a second
             response.headers["Content-Type"] = "application/json"
             return response
+        if parts.path == "/join":
+            return self._join(connection, request, parts)
         if parts.path != "/devices":
             return None
         query = parse_qs(parts.query)
@@ -879,6 +915,24 @@ class Relay:
             for d in sorted(devices, key=lambda d: d.name.lower())
         ])
         response = connection.respond(HTTPStatus.OK, body)
+        response.headers["Content-Type"] = "application/json"
+        return response
+
+    def _join(self, connection, request, parts):
+        """GET /join?name=...: a new key for an app on the home network."""
+        if request.headers.get(join.HEADER) != "1" or not self._may_join(connection, request):
+            return connection.respond(HTTPStatus.FORBIDDEN, "joining is only for apps on the home network\n")
+        name = clean_name(parse_qs(parts.query).get("name", [""])[0])
+        try:
+            key = self.devices_joined.add(name, self._who(connection, request))
+        except OSError:
+            log.exception("Could not save a joined device")
+            return connection.respond(HTTPStatus.INTERNAL_SERVER_ERROR, "could not save the new device\n")
+        if key is None:
+            return connection.respond(HTTPStatus.TOO_MANY_REQUESTS, "too many devices joined\n")
+        log.info("Joined: %s (%s) from %s", name, key.split(".")[0], self._who(connection, request))
+        response = connection.respond(HTTPStatus.OK, json.dumps({"key": key, "name": self.name}))
+        del response.headers["Content-Type"]
         response.headers["Content-Type"] = "application/json"
         return response
 
@@ -1277,6 +1331,12 @@ async def main():
     ap.add_argument("--lan-address", action="append", type=parse_lan_address, metavar="IP",
                     help="address for --advertise (home network) and --show-setup, instead of the "
                          "ones found; repeat for several")
+    ap.add_argument("--join", action=argparse.BooleanOptionalAction,
+                    default=os.environ.get("SOUNDRIPPLE_JOIN", "1") != "0",
+                    help="let apps on the home network join without the token, each with its own key "
+                         "(default: on, --no-join turns it off)")
+    ap.add_argument("--list-joined", action="store_true", help="show the apps that joined and exit")
+    ap.add_argument("--forget", metavar="ID", help="remove a joined app (see --list-joined) and exit")
     ap.add_argument("--show-setup", action="store_true",
                     help="print the addresses to paste into an app, secret token included, and exit")
     args = ap.parse_args()
@@ -1293,6 +1353,17 @@ async def main():
         return
     if args.list:
         await list_devices()
+        return
+    devices = join.Devices(os.path.join(os.path.dirname(os.path.abspath(args.credentials)), "devices.json"))
+    if args.list_joined:
+        for ident, name, joined, seen in devices.listing():
+            days = [time.strftime("%Y-%m-%d", time.localtime(t)) for t in (joined, seen)]
+            print(f"{ident}\t{name}\tjoined {days[0]}\tlast used {days[1]}")
+        return
+    if args.forget:
+        if not devices.forget(args.forget):
+            raise SystemExit("No joined app has that id.")
+        print("Removed. Restart the relay to cut off a connection it has open now.")
         return
     if not args.token:
         raise SystemExit("Set --token or SOUNDRIPPLE_TOKEN")
@@ -1313,7 +1384,7 @@ async def main():
                   browse=True, known_file=known_file, name=args.name,
                   allowed_hosts=[*args.allowed_host, *(args.lan_address or []),
                                  *([args.host] if args.host not in ("", "0.0.0.0", "::") else [])],
-                  trust_proxy=args.trust_proxy)
+                  trust_proxy=args.trust_proxy, devices=devices if args.join else None)
     try:
         await relay.scan()
     except Exception:

@@ -7,7 +7,7 @@ plugins {
 // ../relay at build time, so there is one copy of each.
 def relayPython = layout.buildDirectory.dir('generated/relayPython')
 def relaySources = tasks.register('copyRelayPython', Sync) {
-    from(file('../../relay')) { include 'relay.py', 'live_pcm.py' }
+    from(file('../../relay')) { include 'relay.py', 'live_pcm.py', 'join.py' }
     into relayPython
 }
 

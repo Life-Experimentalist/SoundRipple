@@ -48,7 +48,7 @@ if [ ! -f "$SRC/relay.py" ]; then
 fi
 DEST="$HOME/soundripple"
 mkdir -p "$DEST"
-cp "$SRC/relay.py" "$SRC/live_pcm.py" "$SRC/pair.py" "$DEST/"
+cp "$SRC/relay.py" "$SRC/live_pcm.py" "$SRC/join.py" "$SRC/pair.py" "$DEST/"
 
 if [ ! -x "$DEST/.venv/bin/python" ]; then
   python3 -m venv "$DEST/.venv"
