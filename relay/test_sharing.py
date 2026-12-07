@@ -1324,7 +1324,8 @@ async def test_two_devices_share_one_relay():
 async def test_hello():
     """GET /hello needs no token, says only what this is, and does not count as a wrong token."""
     relay = r.Relay([], "right-token-123456", name="Test relay")
-    assert r.Relay([], "t").name == r.clean_name(socket.gethostname()), "the host name unless one is given"
+    assert r.Relay([], "t").name == "SoundRipple relay", "a fixed name unless one is given"
+    assert socket.gethostname().lower() not in json.dumps(dict(r.HELLO, name=r.Relay([], "t").name)).lower()
     async with serve(relay.handler, "127.0.0.1", 0, process_request=relay.process_request) as server:
         port = server.sockets[0].getsockname()[1]
 
@@ -1396,6 +1397,33 @@ async def test_hello_proof():
         hello, _ = await asyncio.to_thread(get, f"/hello?nonce={nonce}")
         assert "proof" not in hello and {k: v for k, v in hello.items() if k != "name"} == r.HELLO
     assert r.PROOF_MIN_TOKEN == 24 and r.MIN_TOKEN_LENGTH < r.PROOF_MIN_TOKEN
+
+
+def test_host_allowlist_defaults():
+    """By default only "soundripple", the machine's own addresses and what the operator named count.
+    The host name and the display name are not added; loopback counts only from this machine."""
+    host = socket.gethostname()
+    relay = r.Relay([], "a-long-enough-token-of-24+chars", name="Display", own_hosts=lambda: {"10.1.2.3", "127.0.0.1"})
+    assert relay.allowed_hosts == {"soundripple"}, relay.allowed_hosts
+    assert relay._host_allowed("soundripple:8765") and relay._host_allowed("10.1.2.3:8765")
+    for refused in ("display", "Display:8765", host, f"{host}:8765", "10.9.9.9", "evil.example"):
+        for loopback in (False, True):
+            assert not relay._host_allowed(refused, loopback), refused
+    named = r.Relay([], "t", name="Display", allowed_hosts=["Gate-1.example", "10.5.5.5"], own_hosts=lambda: set())
+    assert named._host_allowed("gate-1.example:1") and named._host_allowed("10.5.5.5") and not named._host_allowed("display")
+
+
+def test_loopback_host_needs_a_loopback_peer():
+    relay = r.Relay([], "a-long-enough-token-of-24+chars", own_hosts=lambda: {"10.1.2.3", "127.0.0.1", "127.0.1.1"})
+    for value in ("localhost", "LOCALHOST:8765", "127.0.0.1", "127.0.0.1:8765", "127.0.1.1", "[::1]:8765", "::1"):
+        assert relay._host_allowed(value, True), value
+        assert not relay._host_allowed(value, False), value
+        assert not relay._host_allowed(value), value
+    assert relay._host_allowed("10.1.2.3", False), "a LAN address does not depend on the peer"
+    peer = lambda ip: types.SimpleNamespace(remote_address=(ip, 5000))
+    assert r.Relay._loopback(peer("127.0.0.1")) and r.Relay._loopback(peer("::1"))
+    assert not r.Relay._loopback(peer("10.1.2.3")) and not r.Relay._loopback(peer("2001:db8::1"))
+    assert not r.Relay._loopback(types.SimpleNamespace(remote_address=None))
 
 
 def test_proof_limit_window():

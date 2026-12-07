@@ -35,7 +35,7 @@ more network trouble, lower plays sooner. The text frame {"type": "delay",
 sessions. Without a delay the --latency-ms, --buffer-ms and --prebuffer-ms
 options apply. GET /hello answers without a token with a short JSON body,
 {"app": "soundripple", "kind": "relay", "protocol": 1, "name": "..."}, where name is
-the display name (--name, SOUNDRIPPLE_NAME, else this machine's host name). It holds
+the display name (--name or SOUNDRIPPLE_NAME, else "SoundRipple relay"). It holds
 nothing else about this machine or the network. With ?nonce=RANDOM (16 to 64 letters,
 digits, - or _) the body also has "proof", the hex HMAC-SHA256 keyed with the token of
 the nonce, a "|" and the Host header of the request. An app that knows the token
@@ -75,7 +75,6 @@ import logging
 import os
 import re
 import secrets
-import socket
 import ssl
 import subprocess
 import sys
@@ -575,12 +574,12 @@ class Relay:
 
     def __init__(self, default_targets, token, volume=None, credentials=None, udp_ports=None, browse=False,
                  known_file=None, name=None, allowed_hosts=(), own_hosts=own_addresses, trust_proxy=False):
-        self.name = clean_name(name if name is not None else socket.gethostname())
+        self.name = clean_name(name)  # a fixed name unless the operator gives one (--name)
         self.trust_proxy = trust_proxy  # read the source address from proxy headers (--trust-proxy)
-        # Host header values that may get a /hello proof: the names and addresses this relay has.
-        self.allowed_hosts = {host_part(h) for h in allowed_hosts}
-        self.allowed_hosts |= {"localhost", "127.0.0.1", "::1", "soundripple", host_part(self.name),
-                               host_part(socket.gethostname())}
+        # Host header values that may get a /hello proof: "soundripple" (the well-known name the apps
+        # try, on purpose), the names the operator gave, and this machine's addresses. Neither the
+        # display name nor the host name is allowed by itself. Loopback is checked apart.
+        self.allowed_hosts = {host_part(h) for h in allowed_hosts} | {"soundripple"}
         self.own_hosts = own_hosts
         self._own = (float("-inf"), frozenset())
         # With browse, a zeroconf browser stays open between scans, so a scan reads what it
@@ -805,11 +804,26 @@ class Relay:
     def _who(self, connection, request):
         return source_address(connection.remote_address, request.headers, self.trust_proxy)
 
-    def _host_allowed(self, value):
-        """Whether a Host header names this relay: a name it was told, or an address of this machine."""
+    @staticmethod
+    def _loopback(connection):
+        """Whether the TCP peer itself (not a header) is this machine."""
+        try:
+            return ipaddress.ip_address(str(connection.remote_address[0]).split("%")[0]).is_loopback
+        except (TypeError, IndexError, ValueError):
+            return False
+
+    def _host_allowed(self, value, from_loopback=False):
+        """Whether a Host header names this relay: a name it was told, or an address of this machine.
+        A loopback name or address counts only for a request that came from this machine."""
         host = host_part(value)
         if not host:
             return False
+        try:
+            loopback = ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            loopback = host == "localhost"
+        if loopback:
+            return from_loopback
         if host in self.allowed_hosts:
             return True
         now = time.monotonic()
@@ -838,7 +852,8 @@ class Relay:
             hello = dict(HELLO, name=self.name)
             nonce = parse_qs(parts.query).get("nonce", [""])[0]
             host = request.headers.get("Host")
-            if (NONCE_RE.fullmatch(nonce) and len(self.token) >= PROOF_MIN_TOKEN and self._host_allowed(host)
+            if (NONCE_RE.fullmatch(nonce) and len(self.token) >= PROOF_MIN_TOKEN
+                    and self._host_allowed(host, self._loopback(connection))
                     and self.proof_limit.allow(self._who(connection, request))):
                 hello["proof"] = hello_proof(self.token, nonce, host)
             response = connection.respond(HTTPStatus.OK, json.dumps(hello))
@@ -1249,7 +1264,8 @@ async def main():
                     help="announce the relay on the home network over mDNS, with its display name "
                          "(default: on, --no-advertise turns it off)")
     ap.add_argument("--name", default=os.environ.get("SOUNDRIPPLE_NAME"),
-                    help="display name apps show for this relay (default: this machine's host name)")
+                    help="display name apps show for this relay (default: SoundRipple relay; the machine's "
+                         "host name is never sent unless you give it here)")
     ap.add_argument("--allowed-host", action="append", default=[], metavar="NAME",
                     help="a host name apps reach this relay by (a MagicDNS or VPN name), so /hello may "
                          "prove the token for it; repeat for several. This machine's own addresses and "
