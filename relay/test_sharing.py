@@ -610,6 +610,37 @@ async def test_delay_is_per_session():
         StreamContext.reset, r.live_pcm.raop.open_source = saved
 
 
+async def test_speakers_of_one_sender_play_the_same_sample_at_the_same_time():
+    """Two sessions start at different moments and one of them stalls. Whatever each sends
+    for a given play-out time must still be the same audio."""
+    from pyatv.protocols.raop.protocols import StreamContext
+
+    feed = r.live_pcm.SharedFeed()
+    now = 1_000_000
+    for i in range(100):  # one second of sound, each frame different
+        feed.add(b"".join((i * 441 + n).to_bytes(4, "little") for n in range(441)), now=now + i * 441)
+
+    async def session(start_ts, packets, stall_after=None):
+        context = StreamContext()
+        context.start_ts = start_ts
+        r.live_pcm.session_context.set(context)
+        reader = asyncio.StreamReader()
+        reader.shared = feed
+        source = await r.live_pcm._open_live_source(reader, 44100, 2, 2)
+        heard = {}
+        for k in range(packets):
+            if k == stall_after:
+                await asyncio.sleep(0.05)
+            heard[start_ts + k * 352] = await source.readframes(352)
+        await source.close()
+        return heard
+
+    early, late = await asyncio.gather(session(now + 8000, 40), session(now + 8000 + 352 * 10, 40, stall_after=5))
+    both = set(early) & set(late)
+    assert len(both) == 30, len(both)
+    assert all(early[ts] == late[ts] and any(early[ts]) for ts in both)
+
+
 async def test_delay_sets_the_buffering():
     for delay_ms, queued, before_start in ((None, 0.15, 0.08), (200, 0.15, 0.08), (100, 0.11, 0.04),
                                            (1000, 0.47, 0.4), (2000, 0.67, 0.6)):
@@ -1817,6 +1848,7 @@ async def main():
     await test_idle_source_does_not_lag()
     test_parse_udp_ports()
     await test_delay_is_per_session()
+    await test_speakers_of_one_sender_play_the_same_sample_at_the_same_time()
     await test_delay_sets_the_buffering()
     test_parse_delay()
     await test_changing_the_delay_restarts_the_session()

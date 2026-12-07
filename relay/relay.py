@@ -549,6 +549,7 @@ class Client:
         self.audible_since = 0.0           # loop time the current run of sound started
         self.restarted_at = 0.0            # loop time sound last began after more than IDLE_S without
         self.targets = []                  # (name, config) pairs this client plays to
+        self.feed = None                   # shared audio, when it plays to several
         self.told = ([], [], [])           # the speaker status last sent to it
 
 
@@ -972,6 +973,7 @@ class Relay:
         self.dropped.pop(conf.identifier, None)
         reader = asyncio.StreamReader()
         reader.delay_ms = client.delay_ms
+        reader.shared = client.feed
         reader.watch = live_pcm.SessionWatch(name)
         task = asyncio.create_task(self._play(reader, name, conf, after))
         self.slots[conf.identifier] = Slot(client, reader, task, since, conf)
@@ -1156,6 +1158,8 @@ class Relay:
 
         client = Client(websocket, label, query_delay((query.get("delay") or [None])[0]))
         client.targets = targets
+        if len(targets) > 1:
+            client.feed = live_pcm.SharedFeed()
         self.clients.add(client)
         loop = asyncio.get_running_loop()
         total = 0
@@ -1197,6 +1201,8 @@ class Relay:
                             continue
                         if self._may_claim(client, self.slots.get(conf.identifier), now):
                             self._claim(client, name, conf)
+                if client.feed is not None:
+                    client.feed.add(message)
                 for _, conf in targets:
                     slot = self.slots.get(conf.identifier)
                     if slot is not None and slot.owner is client:

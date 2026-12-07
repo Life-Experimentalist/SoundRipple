@@ -14,6 +14,7 @@ import time
 from array import array
 
 import pyatv.protocols.raop as raop
+from pyatv.protocols.raop import timing
 from pyatv.protocols.raop.audio_source import AudioSource
 from pyatv.support.metadata import EMPTY_METADATA
 
@@ -29,6 +30,47 @@ PREBUFFER_SECONDS = 0.08
 session_delay_ms = contextvars.ContextVar("session_delay_ms", default=None)
 # What happened to the control connection of the AirPlay session run by the current task.
 session_watch = contextvars.ContextVar("session_watch", default=None)
+# pyatv's timing state of the AirPlay session run by the current task.
+session_context = contextvars.ContextVar("session_context", default=None)
+
+
+class SharedFeed:
+    """One sender's sound for several speakers. Each speaker session picks its audio by
+    its own play-out time, so they all play the same sample at the same moment, however
+    differently they started or stalled."""
+
+    KEEP = 44100 * 3  # frames held for sessions that are behind
+
+    def __init__(self):
+        self.margin = 0       # frames held back against network jitter, set by the sources
+        self._buf = bytearray()
+        self._first = 0       # frame number of the first byte held
+        self._end = 0         # frames received so far
+        self._lag = None      # play-out clock minus frame number
+
+    def add(self, data, now=None):
+        if now is None:
+            now = timing.ntp2ts(timing.ntp_now(), 44100)
+        self._buf += data
+        self._end += len(data) // 4
+        lag = now - self._end
+        # The sender paused, or its clock has drifted from ours: move every speaker at once.
+        if self._lag is None or abs(lag - self._lag) > max(self.margin, 3528):
+            self._lag = lag
+        over = len(self._buf) // 4 - self.KEEP
+        if over > 0:
+            del self._buf[:over * 4]
+            self._first += over
+
+    def read(self, ts, frames):
+        """The audio to play at time ts, with silence where there is none."""
+        out = bytearray(frames * 4)
+        if self._lag is not None:
+            at = ts - self._lag - self.margin - self._first
+            lo, hi = max(at, 0), min(at + frames, len(self._buf) // 4)
+            if hi > lo:
+                out[(lo - at) * 4:(hi - at) * 4] = self._buf[lo * 4:hi * 4]
+        return bytes(out)
 
 
 class SessionWatch:
@@ -129,6 +171,10 @@ class LivePcmSource(AudioSource):
                                  else buffering_for(delay_ms))
         self._limit = int(sample_rate * channels * sample_size * buffer_s) // 4 * 4
         self._prebuffer = int(sample_rate * channels * sample_size * prebuffer_s)
+        self._shared = getattr(reader, "shared", None)  # set when one sender has several speakers
+        self._given = 0
+        if self._shared is not None:
+            self._shared.margin = int(sample_rate * prebuffer_s)
         self._underruns = 0
         self._dropped = 0
         self._reads = 0
@@ -143,6 +189,8 @@ class LivePcmSource(AudioSource):
                 chunk = await self._reader.read(16384)
                 if not chunk:
                     break
+                if self._shared is not None:
+                    continue  # the audio comes from the shared feed, the reader only says when to stop
                 self._buf += chunk
                 if len(self._buf) > self._limit:
                     # Drop the oldest audio to stay close to live.
@@ -167,6 +215,13 @@ class LivePcmSource(AudioSource):
             log.info("Source: %d reads, %d under-runs, %d bytes dropped, buffer %d bytes",
                      self._reads, self._underruns, self._dropped, len(self._buf))
             self._last_log = now
+        if self._shared is not None:
+            await asyncio.sleep(0)
+            if self._eof:
+                return AudioSource.NO_FRAMES
+            ts = session_context.get().start_ts + self._given
+            self._given += nframes
+            return _to_network_order(self._shared.read(ts, nframes))
         if self._primed and len(self._buf) < need and not self._eof:
             # Ride out network jitter, only while playing. pyatv does the pacing, so with
             # nothing coming in a wait here would make a held session fall behind.
@@ -240,17 +295,18 @@ def enable(latency_ms=None, buffer_ms=None, prebuffer_ms=None):
         PREBUFFER_SECONDS = prebuffer_ms / 1000
     raop.open_source = _open_live_source
     watch_connections()
-    if latency_ms is not None:
-        from pyatv.protocols.raop.protocols import StreamContext
+    from pyatv.protocols.raop.protocols import StreamContext
 
-        original_reset = StreamContext.reset
+    original_reset = StreamContext.reset
 
-        def reset(self):
-            original_reset(self)
+    def reset(self):
+        original_reset(self)
+        session_context.set(self)
+        if latency_ms is not None:
             wanted = session_delay_ms.get()
             if wanted is None:
                 wanted = latency_ms
             self.latency = int(self.sample_rate * wanted / 1000)
             log.info("Playout latency set to %d ms (%d frames)", wanted, self.latency)
 
-        StreamContext.reset = reset
+    StreamContext.reset = reset
