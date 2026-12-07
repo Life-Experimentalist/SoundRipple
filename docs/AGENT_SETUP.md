@@ -42,9 +42,9 @@ Rules you must follow:
 1. Ask before you install anything (the installer, uv, Python, any system package). Say what will change and wait for my yes.
 2. Ask before you touch a firewall. Show me the exact rule or command, say what it opens and to whom, and wait for my yes. Never disable, flush or restart a firewall to test something. Keep rules limited to my home network.
 3. Keep the relay private. No public hostname, no router port forward, no public tunnel. If I want it away from home too, that is part of this setup: use a private VPN (step 8 of the skill).
-4. Never read, print or repeat my token. Do not open relay.env, credentials.json or the app settings file, and do not run commands that would show them. I will run deploy/install.sh and "relay.py --show-setup" myself in my own terminal, because they print the token. Do not ask me to paste their output. Ask only whether it worked, or for an error message with any token removed.
+4. Never read, print or repeat my token. Do not open relay.env, credentials.json, devices.json or the app settings file, and do not run commands that would show them. I will run deploy/install.sh and "relay.py --show-setup" myself in my own terminal, because they print the token. Do not ask me to paste their output. Ask only whether it worked, or for an error message with any token removed.
 5. Do not play sound yourself. Ask me to play something and tell you whether I hear it.
-6. The apps can find a relay on the same network, but they still need the token. The setup link from "relay.py --show-setup" gives them both. If the app finds nothing, I type the address in.
+6. An app on the same Wi-Fi as the relay joins it by itself, with no token. Tell me that this lets anyone on my Wi-Fi use my speakers and how to turn it off (SOUNDRIPPLE_JOIN=0 in relay.env). If it does not join, I paste the setup link from "relay.py --show-setup".
 7. Never read, print or repeat a VPN or tunnel secret either: tunnel credential files, cert.pem, API tokens, Tailscale auth keys. I do the sign-ins myself.
 
 Start by asking what I want to cast from (Windows PC or Android phone), whether I want to use it only at home or also away from home, and whether a relay is already installed on the relay computer. Some setups need no relay, and docs/SETUP.md says which.
@@ -55,7 +55,7 @@ Start by asking what I want to cast from (Windows PC or Android phone), whether 
 ```text
 My SoundRipple relay is installed but the app cannot reach it, finds no speakers, or plays no sound. Read docs/SETUP.md in this folder, especially "When something goes wrong", "Firewall" and "Check that the address works". Help me find the cause one check at a time.
 
-Rules: ask before installing anything or changing any setting. Ask before touching a firewall, show me the exact rule first, and never disable or restart a firewall. Never read, print or repeat my token, and do not open relay.env, credentials.json or the app settings file. The same goes for VPN and tunnel secrets (tunnel credential files, cert.pem, API tokens, auth keys). I will run any command that prints the token myself and will not paste its output. The app may find the relay by itself, but it still needs the token from the setup link.
+Rules: ask before installing anything or changing any setting. Ask before touching a firewall, show me the exact rule first, and never disable or restart a firewall. Never read, print or repeat my token, and do not open relay.env, credentials.json or the app settings file. The same goes for VPN and tunnel secrets (tunnel credential files, cert.pem, API tokens, auth keys). I will run any command that prints the token myself and will not paste its output. On the home network the app may join the relay by itself; otherwise it needs the setup link.
 
 Start by asking what the app shows, what device I am casting from, and whether I am at home or away.
 ```

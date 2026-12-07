@@ -28,7 +28,7 @@ On the computer that will be the relay (switched on, on the same network as your
    ~/soundripple/.venv/bin/python ~/soundripple/relay.py --show-setup
    ```
 
-4. On the phone or PC, copy the address lines into the "Relay addresses" box of the app, choose your speakers and press "Start casting".
+4. On a phone or PC on the same Wi-Fi, open the app. If it has nothing saved and finds one relay, it connects by itself ([details](#joining-without-the-token)). Otherwise copy the address lines into its "Relay addresses" box. Then choose your speakers and press "Start casting".
 5. To also cast away from home, do [Away from home](#away-from-home) now, while you are still next to the relay and can test it.
 
 The rest of this page explains each step and what to do when one fails.
@@ -38,7 +38,7 @@ The rest of this page explains each step and what to do when one fails.
 The installer:
 
 - creates a folder named `soundripple` in your home folder and downloads what the relay needs into it,
-- makes a token, which is the password your apps use to reach the relay, and saves it in `soundripple/relay.env`,
+- makes a token, which is the password for the relay, and saves it in `soundripple/relay.env`,
 - sets the relay up as a service named `soundripple` and starts it. It may ask for your password, because this step uses `sudo`.
 
 It prints your token at the end, so do not share a screenshot or a copy of that screen.
@@ -149,11 +149,26 @@ The token is the same everywhere. Only the address changes: it has to be an addr
 
 A line you add yourself looks like `ws://ADDRESS:8765/?token=YOUR_TOKEN`. Put it under your home line in "Relay addresses". The app tries them from the top. If your tunnel route is the home address, the line you already have is the one to use. A route to an address that is not on the relay computer cannot be found by `--show-setup`.
 
+### Joining without the token
+
+An app on your home network can join the relay with nothing to type. It gets a key of its own, which also works away from home. It does this only when it has no address saved.
+
+This means anyone on your Wi-Fi can use your speakers, including guests on the same network, and a device pretending to be your relay could receive an app's sound. To require the token instead, add a line `SOUNDRIPPLE_JOIN=0` to `soundripple/relay.env` and restart the relay (`--no-join` for a relay started by hand).
+
+See who joined, and remove one:
+
+```bash
+~/soundripple/.venv/bin/python ~/soundripple/relay.py --list-joined
+~/soundripple/.venv/bin/python ~/soundripple/relay.py --forget ID
+```
+
+Restart the relay after removing one, so a connection it has open is cut.
+
 ### What the apps can find by themselves
 
 Both apps look for a relay under the name `soundripple` and in the relay's announcement on the home network. The Windows app also asks a local Tailscale or Headscale client for its devices, and looks through the small network of another VPN adapter. If you name the relay computer `soundripple` in Tailscale or Headscale (MagicDNS), the phone can find it there too.
 
-Finding a relay gives the app its address, never your token. The app sends the token only after the relay proves it holds the same one. For a first setup, paste the `soundripple://setup` link that `--show-setup` prints: it carries the addresses and the token. Automatic finding has not been tried on a real phone yet, so keep the setup link or the address lines as the sure way. If you reach the relay by another name, start it with `--allowed-host NAME`.
+Finding a relay gives the app its address, never your token. The app sends a token or key only after the relay proves it holds the same one. For a first setup away from the home network, or with joining off, paste the `soundripple://setup` link that `--show-setup` prints: it carries the addresses and the token. Automatic finding and joining have not been tried on a real phone yet, so keep the setup link or the address lines as the sure way. If you reach the relay by another name, start it with `--allowed-host NAME`.
 
 ### Cloudflare WARP
 

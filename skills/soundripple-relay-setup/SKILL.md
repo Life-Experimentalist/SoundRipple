@@ -13,7 +13,7 @@ The user may not know what a terminal is. Give one step at a time, say what it d
 1. Ask before installing anything. That includes the installer, uv, Python and any system package. Say what will change and wait for a yes.
 2. Ask before touching a firewall. Show the exact rule or command, say what it opens and to whom, and wait for a yes. Never disable a firewall, flush its rules or restart it to test something. Keep rules limited to the home network. The same goes for restarting or changing other services.
 3. Keep the relay private. No public hostname, no router port forward, no public tunnel. For use away from home, use a private VPN (step 8). If the user asks for public access anyway, explain that the token would then be the only thing protecting the speakers, and advise against it.
-4. Never handle the token. Never repeat it, or any line containing it, in chat. Do not ask the user to paste it. Do not open or print `relay.env`, `credentials.json` or the app's settings file, and do not run commands that would show them.
+4. Never handle the token. Never repeat it, or any line containing it, in chat. Do not ask the user to paste it. Do not open or print `relay.env`, `credentials.json`, `devices.json` or the app's settings file, and do not run commands that would show them.
 5. The user runs the two commands that print the token, in their own terminal, not through your tools: `deploy/install.sh` (prints it near the end) and `relay.py --show-setup`. Tell them not to paste that output back. Ask only whether it worked, or for an error message with any token removed. Do not work around the refusal that `--show-setup` gives when its output is not a terminal window.
 6. If the user pastes a token anyway, do not quote it. Tell them it is now in the chat history and how to replace it: delete `~/soundripple/relay.env`, run the installer again with the same options (it makes a new token), then update every app. For a relay started by hand, make a new token and restart it with that one.
 7. VPN and tunnel secrets are handled like the token: never read, print or ask for tunnel credential files, tunnel tokens, Cloudflare API tokens or Tailscale auth keys. Ask before installing Tailscale or cloudflared, and before any change to a VPN or Cloudflare account.
@@ -70,7 +70,7 @@ It lists what it found (home network or hotspot, then VPNs such as Tailscale, He
 
 Ask the user to play something and say whether they hear it. Do not play sound yourself. For problems, read the log with `journalctl -u soundripple -f` (add `--user` for a user service; without `-f`, `-n 100` shows the last lines and ends) and use the troubleshooting table in `docs/SETUP.md`.
 
-The apps can find the relay by themselves on the home network or under the name `soundripple`, but they still need the token once. The user gets both into the app by pasting the `soundripple://setup` link from `--show-setup`.
+An app with nothing saved, on the same Wi-Fi as the relay, joins it by itself with its own key. Tell the user this also lets anyone on that Wi-Fi use their speakers, and that `SOUNDRIPPLE_JOIN=0` in `relay.env` (then a restart) turns it off. When joining does not happen, the user gets the address and token into the app by pasting the `soundripple://setup` link from `--show-setup`.
 
 ### 8. Away from home
 
