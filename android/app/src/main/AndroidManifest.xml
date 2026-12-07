@@ -33,6 +33,13 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- A setup link from the relay. MainActivity asks before it saves anything. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="soundripple" android:host="setup" />
+            </intent-filter>
         </activity>
 
         <!-- The tile opens the app through this name to ask it to start a cast. Not

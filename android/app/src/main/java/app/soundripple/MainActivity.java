@@ -3,6 +3,7 @@ package app.soundripple;
 import android.Manifest;
 import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
@@ -15,7 +16,10 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -70,6 +74,16 @@ public class MainActivity extends AppCompatActivity {
     private static final String STATE_TOUR_STEP = "tour_step";
 
     private EditText urlField, cfIdField, cfSecretField;
+    private MaterialButtonToggleGroup modeGroup;
+    /** The "Relay found" row. nearby is what it offers, null when it is hidden. */
+    private View nearbyBox;
+    private TextView nearbyText;
+    private Button nearbyButton;
+    private RelayDiscovery.Found nearby;
+    private boolean searching;
+    private long lastSearch;
+    private boolean expanding;  // the field is being rewritten by expandLinks
+    private static final long SEARCH_GAP_MS = 30_000;
     private Button startButton;
     private TextView statusView, appHelp, speakerHelp;
     /** Why the last press of Start led nowhere; empty when there is nothing to say. */
@@ -137,6 +151,24 @@ public class MainActivity extends AppCompatActivity {
         urlField.setText(prefs.getString("url", ""));
         cfIdField.setText(prefs.getString("cfid", ""));
         cfSecretField.setText(prefs.getString("cfsecret", ""));
+        urlField.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable text) {
+                expandLinks(text);
+            }
+        });
+        nearbyBox = findViewById(R.id.nearby);
+        nearbyText = findViewById(R.id.nearbyText);
+        nearbyButton = findViewById(R.id.nearbyButton);
+        nearbyButton.setOnClickListener(v -> connectNearby());
 
         View advanced = findViewById(R.id.advanced);
         TextView advancedToggle = findViewById(R.id.advancedToggle);
@@ -157,7 +189,7 @@ public class MainActivity extends AppCompatActivity {
         findViewById(R.id.speakerButton).setOnClickListener(v -> pickSpeakers());
         showChosenSpeakers();
 
-        MaterialButtonToggleGroup modeGroup = findViewById(R.id.modeGroup);
+        modeGroup = findViewById(R.id.modeGroup);
         modeGroup.check(CaptureService.isDirect(prefs) ? R.id.modeDirect : R.id.modeRelay);
         modeGroup.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
             if (isChecked) {
@@ -166,6 +198,7 @@ public class MainActivity extends AppCompatActivity {
                 showConnection();
                 showChosenSpeakers();
                 keepEngineWarm();
+                searchNearby();
             }
         });
 
@@ -229,6 +262,7 @@ public class MainActivity extends AppCompatActivity {
         // Not after a recreation, which would ask again.
         if (state == null) {
             startFromTile(getIntent());
+            offerSetupLink(getIntent());
         }
     }
 
@@ -272,6 +306,150 @@ public class MainActivity extends AppCompatActivity {
         super.onNewIntent(intent);
         setIntent(intent);
         startFromTile(intent);
+        offerSetupLink(intent);
+    }
+
+    /**
+     * A soundripple://setup link was opened (a tap in a message, or a scan). It carries the token
+     * and could point this phone's audio at a stranger's relay, so nothing is saved before the
+     * person has seen where it goes and said yes. The token is never shown.
+     */
+    private void offerSetupLink(Intent intent) {
+        Uri data = intent == null ? null : intent.getData();
+        if (data == null || !Intent.ACTION_VIEW.equals(intent.getAction())
+                || !"soundripple".equals(data.getScheme())) {
+            return;
+        }
+        setIntent(new Intent(Intent.ACTION_MAIN));  // once, not again after a rotation
+        List<String> lines = RelayDiscovery.parseSetupLink(data.toString());
+        if (lines == null) {
+            android.widget.Toast.makeText(this, "That setup link is not valid.",
+                    android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        StringBuilder hosts = new StringBuilder();
+        for (String line : lines) {
+            hosts.append("\n").append(RelayDiscovery.hostPort(line));
+        }
+        new MaterialAlertDialogBuilder(this)
+                .setTitle("Add this relay?")
+                .setMessage("Your phone's sound will be sent to a relay at:\n" + hosts
+                        + "\n\nOnly add a link you made yourself or got from someone you trust.")
+                .setPositiveButton("Add", (d, which) -> {
+                    String merged = RelayDiscovery.mergeLines(lines, urlField.getText().toString());
+                    prefs.edit().putString("url", merged).putBoolean(CaptureService.PREF_DIRECT, false).apply();
+                    urlField.setText(merged);
+                    modeGroup.check(R.id.modeRelay);
+                    problem = "";
+                    showConnection();
+                    hideNearby();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** Pasted setup links in the address box turn into address lines. */
+    private void expandLinks(Editable text) {
+        if (expanding || text.toString().indexOf(RelayDiscovery.LINK_PREFIX) < 0) {
+            return;
+        }
+        String now = text.toString();
+        String expanded = RelayDiscovery.expandSetupLinks(now);
+        if (!expanded.equals(now)) {
+            expanding = true;
+            try {
+                text.replace(0, text.length(), expanded);
+            } finally {
+                expanding = false;
+            }
+        }
+    }
+
+    private List<String> savedAddresses() {
+        List<String> out = new ArrayList<>();
+        for (String line : urlField.getText().toString().trim().split("\\s+")) {
+            if (!line.isEmpty()) {
+                out.add(line);
+            }
+        }
+        return out;
+    }
+
+    /** Looks for a relay nearby in the background, at most every half minute, never during a cast. */
+    private void searchNearby() {
+        if (searching || CaptureService.running || CaptureService.isDirect(prefs)
+                || SystemClock.elapsedRealtime() - lastSearch < SEARCH_GAP_MS && lastSearch != 0) {
+            return;
+        }
+        searching = true;
+        lastSearch = SystemClock.elapsedRealtime();
+        List<String> saved = savedAddresses();
+        Context app = getApplicationContext();
+        new Thread(() -> {
+            List<RelayDiscovery.Found> found;
+            try {
+                found = RelayFinder.find(app, saved);
+            } catch (RuntimeException failed) {
+                found = new ArrayList<>();
+            }
+            List<RelayDiscovery.Found> result = found;
+            handler.post(() -> {
+                searching = false;
+                if (!isFinishing() && !isDestroyed()) {
+                    showNearby(result);
+                }
+            });
+        }, "relay-search").start();
+    }
+
+    private void hideNearby() {
+        nearby = null;
+        nearbyBox.setVisibility(View.GONE);
+    }
+
+    /** Offers the first relay found that is not already in the address box. */
+    private void showNearby(List<RelayDiscovery.Found> found) {
+        List<String> known = new ArrayList<>();
+        for (String line : savedAddresses()) {
+            known.add(RelayDiscovery.hostPort(line));
+        }
+        nearby = null;
+        for (RelayDiscovery.Found f : found) {
+            if (!known.contains(f.host + ":" + f.port)) {
+                nearby = f;
+                break;
+            }
+        }
+        if (nearby == null || CaptureService.isDirect(prefs)) {
+            hideNearby();
+            return;
+        }
+        String who = (nearby.name.isEmpty() ? "SoundRipple relay" : nearby.name) + " (" + nearby.host + ")";
+        nearbyBox.setVisibility(View.VISIBLE);
+        if (nearby.verified) {
+            nearbyText.setText("Relay found: " + who + ". It knows your token.");
+            nearbyButton.setVisibility(View.VISIBLE);
+        } else {
+            nearbyText.setText("Relay found: " + who + ". To use it, open the setup link from its owner "
+                    + "or paste it in the box above.");
+            nearbyButton.setVisibility(View.GONE);
+        }
+    }
+
+    /** One tap: puts the verified relay first, remembers it with the saved token, and starts. */
+    private void connectNearby() {
+        RelayDiscovery.Found relay = nearby;
+        RelayDiscovery.Login login = RelayDiscovery.savedLogin(savedAddresses());
+        if (relay == null || !relay.verified || login == null) {
+            return;
+        }
+        String line = RelayDiscovery.addressLine(relay, login.token);
+        String merged = RelayDiscovery.mergeLines(java.util.Collections.singletonList(line),
+                urlField.getText().toString());
+        urlField.setText(merged);
+        prefs.edit().putString("url", merged).apply();
+        hideNearby();
+        onButton();
     }
 
     /** Opened by the tile: start with the saved choices. Android still asks for consent. */
@@ -462,6 +640,7 @@ public class MainActivity extends AppCompatActivity {
         super.onStart();
         started = true;
         keepEngineWarm();
+        searchNearby();
     }
 
     @Override
