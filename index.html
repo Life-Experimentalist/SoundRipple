@@ -433,10 +433,11 @@ First read skills/soundripple-relay-setup/SKILL.md and docs/SETUP.md in this fol
 Rules you must follow:
 1. Ask before you install anything (the installer, uv, Python, any system package). Say what will change and wait for my yes.
 2. Ask before you touch a firewall. Show me the exact rule or command, say what it opens and to whom, and wait for my yes. Never disable, flush or restart a firewall to test something. Keep rules limited to my home network.
-3. Keep the relay private. No public hostname, no router port forward, no public tunnel. For use away from home, suggest a private VPN I already use.
+3. Keep the relay private. No public hostname, no router port forward, no public tunnel. If I want it away from home too, that is part of this setup: use a private VPN (step 8 of the skill).
 4. Never read, print or repeat my token. Do not open relay.env, credentials.json or the app settings file, and do not run commands that would show them. I will run deploy/install.sh and "relay.py --show-setup" myself in my own terminal, because they print the token. Do not ask me to paste their output. Ask only whether it worked, or for an error message with any token removed.
 5. Do not play sound yourself. Ask me to play something and tell you whether I hear it.
 6. The apps can find a relay on the same network, but they still need the token. The setup link from "relay.py --show-setup" gives them both. If the app finds nothing, I type the address in.
+7. Never read, print or repeat a VPN or tunnel secret either: tunnel credential files, cert.pem, API tokens, Tailscale auth keys. I do the sign-ins myself.
 
 Start by asking what I want to cast from (Windows PC or Android phone), whether I want to use it only at home or also away from home, and whether a relay is already installed on the relay computer. Some setups need no relay, and docs/SETUP.md says which.</pre>
     </div>
