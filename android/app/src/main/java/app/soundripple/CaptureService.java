@@ -147,6 +147,7 @@ public class CaptureService extends Service {
     private int urlIndex = 0;
     private String cfId, cfSecret;
     private volatile boolean mutedByUs = false;
+    private final Object muteLock = new Object();
     private volatile String connectedTo = "";
     /** What the relay says is wrong with the speakers; empty when all is well. */
     private volatile String speakerNotice = "";
@@ -892,8 +893,11 @@ public class CaptureService extends Service {
                     lastVolumeCheck = now;
                     AudioManager am = getSystemService(AudioManager.class);
                     try {
-                        if (!am.isStreamMute(AudioManager.STREAM_MUSIC)) {
-                            am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0);
+                        // Under the lock, so a shutdown unmute cannot be followed by a stray mute.
+                        synchronized (muteLock) {
+                            if (mutedByUs && !am.isStreamMute(AudioManager.STREAM_MUSIC)) {
+                                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0);
+                            }
                         }
                     } catch (RuntimeException ignored) {
                     }
@@ -979,13 +983,15 @@ public class CaptureService extends Service {
             projection = null;
             old.stop();
         }
-        if (mutedByUs) {
-            // Cleared first so the capture loop stops re-muting.
-            mutedByUs = false;
-            try {
-                getSystemService(AudioManager.class)
-                        .adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0);
-            } catch (RuntimeException ignored) {
+        synchronized (muteLock) {
+            if (mutedByUs) {
+                // Cleared first so the capture loop stops re-muting.
+                mutedByUs = false;
+                try {
+                    getSystemService(AudioManager.class)
+                            .adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0);
+                } catch (RuntimeException ignored) {
+                }
             }
         }
         releaseLocks();

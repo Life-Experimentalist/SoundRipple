@@ -2,6 +2,10 @@
 
 Android and Windows are versioned separately (the Android app currently builds `versionCode`/`versionName`; the Windows app has its own `VERSION` string), so an entry says which one it's about. Entries start here, at the point this file was added; earlier history is in the git log, not reconstructed here.
 
+## Android 1.16
+
+- Closes a small race at the end of a cast where the phone could be left muted after "Silence this phone". Otherwise the same as 1.15.
+
 ## Android 1.15
 
 - "Silence this phone while casting" now mutes the phone's media sound instead of setting its volume to 0, so the volume slider keeps its level. Other apps' media on the phone is still silenced while casting. Not yet tried on a phone: whether casting still gets sound while the stream is muted.
