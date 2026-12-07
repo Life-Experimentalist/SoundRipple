@@ -227,7 +227,7 @@ public class RelayDiscoveryTest {
         List<String> asked = Collections.synchronizedList(new ArrayList<>());
         RelayDiscovery.Probe probe = (h, p, s, t) -> {
             asked.add(h + ":" + p + ":" + s + ":" + t);
-            return h.equals("10.0.0.9") ? new RelayDiscovery.Answer("Gate", t != null) : null;
+            return h.equals("10.0.0.9") ? new RelayDiscovery.Answer("Den", t != null) : null;
         };
         List<RelayDiscovery.Source> sources = Arrays.asList(
                 fixed(1, "8.8.8.8", "127.0.0.1", "10.0.0.8"),
@@ -319,13 +319,13 @@ public class RelayDiscoveryTest {
                 RelayDiscovery.mergeLines(Arrays.asList("ws://10.0.0.5:8765/?token=new"), "ws://10.0.0.5:9000/?token=x")
                         .split("\n").length);
         same("merge matches host case-insensitively", 1,
-                RelayDiscovery.mergeLines(Arrays.asList("ws://Gate.example:8765/?token=n"), "wss://gate.example:8765/?token=o")
+                RelayDiscovery.mergeLines(Arrays.asList("ws://Relay.example:8765/?token=n"), "wss://relay.example:8765/?token=o")
                         .split("\n").length);
     }
 
     private static void testLogin() {
         RelayDiscovery.Login login = RelayDiscovery.savedLogin(Arrays.asList(
-                "ws://10.0.0.5:8765/", "wss://gate.example:9443/?token=a%2Bb", "ws://10.0.0.6:1/?token=zzz"));
+                "ws://10.0.0.5:8765/", "wss://relay.example:9443/?token=a%2Bb", "ws://10.0.0.6:1/?token=zzz"));
         check("login found", login != null);
         same("login token decoded", "a+b", login.token);
         same("login port", 9443, login.port);
@@ -335,7 +335,7 @@ public class RelayDiscoveryTest {
         same("address line", "wss://10.0.0.5:9/?token=a%2Bb", RelayDiscovery.addressLine(
                 new RelayDiscovery.Found("10.0.0.5", 9, true, "n", true), "a+b"));
         same("hostOf", "10.0.0.5", RelayDiscovery.hostOf("ws://10.0.0.5:8765/?token=t"));
-        same("hostPort lower case", "gate.example:8765", RelayDiscovery.hostPort("WSS://Gate.Example:8765/?token=t"));
+        same("hostPort lower case", "relay.example:8765", RelayDiscovery.hostPort("WSS://Relay.Example:8765/?token=t"));
     }
 
     private static void testJson() {

@@ -33,19 +33,26 @@ final class RelayFinder {
     static List<RelayDiscovery.Found> find(Context context, List<String> saved) {
         Context app = context.getApplicationContext();
         return RelayDiscovery.find(saved, Arrays.<RelayDiscovery.Source>asList(
-                port -> byName(RelayDiscovery.WELL_KNOWN_NAME + ".", port),
+                port -> byName(port),
                 port -> byMdns(app)));
     }
 
-    /** What the name points to, IPv4 only, within a short time: a name nobody knows can be slow to fail. */
-    private static List<RelayDiscovery.Target> byName(String name, int port) {
+    /**
+     * What the name points to, IPv4 only, within a short time: a name nobody knows can be slow to
+     * fail. The bare name comes first so that the network's search domain applies, which is how a
+     * VPN's own DNS finds a short name; the form with a dot is tried if that fails.
+     */
+    private static List<RelayDiscovery.Target> byName(int port) {
         List<RelayDiscovery.Target> out = new ArrayList<>();
         InetAddress[][] answer = new InetAddress[1][];
         Thread lookup = new Thread(() -> {
-            try {
-                answer[0] = InetAddress.getAllByName(name);
-            } catch (Exception none) {
-                // no such name
+            for (String name : new String[]{RelayDiscovery.WELL_KNOWN_NAME, RelayDiscovery.WELL_KNOWN_NAME + "."}) {
+                try {
+                    answer[0] = InetAddress.getAllByName(name);
+                    return;
+                } catch (Exception none) {
+                    // no such name
+                }
             }
         }, "relay-name");
         lookup.setDaemon(true);
