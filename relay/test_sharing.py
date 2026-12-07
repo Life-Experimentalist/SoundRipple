@@ -1267,6 +1267,76 @@ async def test_responses_never_hold_the_token():
             assert "guess-ws" not in (ws.close_reason or ""), ws.close_reason
 
 
+async def test_two_devices_share_one_relay():
+    """Two devices on one relay: a speaker has one player at a time and the loser is told,
+    other speakers are free for anyone, and the speaker list serves both."""
+    events.clear()
+    relay = r.Relay([], "tok")
+    relay.devices = [speaker("A", "10.0.0.1", 7000, {}), speaker("B", "10.0.0.2", 7001, {})]
+    for d in relay.devices:
+        d.identifier = d.name.lower()
+    relay.scanned_at = time.monotonic() + 1e9
+    relay.IDLE_S, relay.RECLAIM_GAP_S, relay.TAKEOVER_S = 1.0, 0.3, 0.8
+    async with serve(relay.handler, "127.0.0.1", 0, process_request=relay.process_request) as server:
+        port = server.sockets[0].getsockname()[1]
+        url = f"ws://127.0.0.1:{port}/?token=tok"
+        phone = await connect(url + "&target=A")
+        laptop = await connect(url + "&target=A&target=B")
+
+        async def play(seconds, *clients):
+            end = time.monotonic() + seconds
+            while time.monotonic() < end:
+                for ws in clients:
+                    await ws.send(loud())
+                await asyncio.sleep(0.05)
+
+        await play(0.2, phone)
+        phone_client = relay.slots["a"].owner
+        # The laptop starts playing on both: A is taken, so it gets B only, and is told so.
+        await play(0.3, laptop)
+        assert relay.slots["a"].owner is phone_client and relay.slots["b"].owner is not phone_client
+        assert await notices(laptop) == [{"type": "speakers", "taken": ["A"], "unreachable": []}]
+        assert await notices(phone) == []
+        # Both can read the speaker list while playing, and see what is in use.
+        assert {d["name"]: d["in_use"] for d in await get_devices(port)} == {"A": True, "B": True}
+        # Sustained sound from the laptop moves A over, and the phone is told.
+        await play(1.3, phone, laptop)
+        assert relay.slots["a"].owner is not phone_client
+        assert await notices(phone) == [{"type": "speakers", "taken": ["A"], "unreachable": []}]
+        assert await notices(laptop) == [{"type": "speakers", "taken": [], "unreachable": []}]
+        # Every speaker used by at most one device: never two slots for one speaker.
+        assert len({id(s) for s in relay.slots.values()}) == len(relay.slots)
+        await phone.close(); await laptop.close(); await asyncio.sleep(0.3)
+        assert not relay.slots, relay.slots
+
+
+async def test_hello():
+    """GET /hello needs no token, says only what this is, and does not count as a wrong token."""
+    relay = r.Relay([], "right-token-123456")
+    async with serve(relay.handler, "127.0.0.1", 0, process_request=relay.process_request) as server:
+        port = server.sockets[0].getsockname()[1]
+
+        def get(path):
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=5) as response:
+                return response.status, response.headers["Content-Type"], response.read().decode()
+        for _ in range(r.BadTokens.LIMIT + 5):  # more than the wrong-token limit allows
+            status, kind, body = await asyncio.to_thread(get, "/hello")
+            assert status == 200 and kind == "application/json", (status, kind)
+        assert json.loads(body) == {"app": "soundripple", "kind": "relay", "protocol": r.PROTOCOL_VERSION}, body
+        assert r.PROTOCOL_VERSION == 1 and "token" not in body
+        assert not relay.bad_tokens.misses, relay.bad_tokens.misses
+        assert not relay.bad_tokens.refused("127.0.0.1")
+        # A relay without /hello (the one before this change) answered 426 to a plain GET.
+        old = r.Relay([], "tok")
+        async with serve(old.handler, "127.0.0.1", 0) as other:
+            def plain():
+                try:
+                    urllib.request.urlopen(f"http://127.0.0.1:{other.sockets[0].getsockname()[1]}/hello", timeout=5)
+                except urllib.error.HTTPError as ex:
+                    return ex.code
+            assert await asyncio.to_thread(plain) == 426
+
+
 def make_certificate(folder):
     """A throwaway self-signed certificate for 127.0.0.1, made for this test only."""
     import datetime
@@ -1548,6 +1618,8 @@ async def main():
     test_source_address()
     await test_wrong_tokens_are_limited()
     await test_responses_never_hold_the_token()
+    await test_two_devices_share_one_relay()
+    await test_hello()
     await test_tls()
     await test_tls_flags()
     await test_open_browser()
