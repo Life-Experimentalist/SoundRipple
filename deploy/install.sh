@@ -15,6 +15,7 @@ VOLUME="20"
 PORT="8765"
 USER_SERVICE=""
 UDP_PORTS=""
+NAME=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --target) TARGETS+=("$2"); shift 2 ;;
@@ -22,6 +23,7 @@ while [ $# -gt 0 ]; do
     --port)   PORT="$2";   shift 2 ;;
     --user)   USER_SERVICE=1; shift ;;
     --udp-ports) UDP_PORTS="$2"; shift 2 ;;
+    --name)   NAME="$2";   shift 2 ;;
     *) echo "Unknown option: $1"; exit 2 ;;
   esac
 done
@@ -67,7 +69,7 @@ Wants=network-online.target
 $RUN_AS
 WorkingDirectory=$DEST
 EnvironmentFile=$DEST/relay.env
-ExecStart=$DEST/.venv/bin/python -u relay.py$TARGET_ARGS --port $PORT --volume $VOLUME${UDP_PORTS:+ --udp-ports $UDP_PORTS}
+ExecStart=$DEST/.venv/bin/python -u relay.py$TARGET_ARGS --port $PORT --volume $VOLUME${UDP_PORTS:+ --udp-ports $UDP_PORTS}${NAME:+ --name "$NAME"}
 Restart=on-failure
 RestartSec=5
 
