@@ -1,4 +1,4 @@
-# SoundRipple
+# <img src="logo.svg" alt="" width="36" height="36" align="top"> SoundRipple
 
 Play your phone's or PC's sound on AirPlay speakers (HomePods, Apple TV, other AirPlay receivers) without an Apple device in the chain.
 
