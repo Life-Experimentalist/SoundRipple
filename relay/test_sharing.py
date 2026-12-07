@@ -1332,6 +1332,19 @@ async def test_hello():
         assert r.PROTOCOL_VERSION == 1 and "token" not in body
         assert not relay.bad_tokens.misses, relay.bad_tokens.misses
         assert not relay.bad_tokens.refused("127.0.0.1")
+        # With a nonce it proves it knows the token, and never says it. Without a good nonce, no proof.
+        nonce = "a1b2c3d4e5f6a7b8"
+        _, _, body = await asyncio.to_thread(get, f"/hello?nonce={nonce}")
+        hello = json.loads(body)
+        want = hmac.new(b"right-token-123456", nonce.encode(), "sha256").hexdigest()
+        assert hello["proof"] == want and r.hello_proof("right-token-123456", nonce) == want
+        assert "right-token-123456" not in body
+        assert {k: v for k, v in hello.items() if k != "proof"} == r.HELLO
+        _, _, other = await asyncio.to_thread(get, "/hello?nonce=" + "b" * 16)
+        assert json.loads(other)["proof"] != want, "a new nonce gives a new proof"
+        for bad in ("short", "x" * 65, "a b" * 8, "a%2Fb" * 8, ""):
+            _, _, body = await asyncio.to_thread(get, f"/hello?nonce={bad}")
+            assert "proof" not in json.loads(body), bad
         # A relay without /hello (the one before this change) answered 426 to a plain GET.
         old = r.Relay([], "tok")
         async with serve(old.handler, "127.0.0.1", 0) as other:

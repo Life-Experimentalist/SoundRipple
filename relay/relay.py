@@ -34,9 +34,11 @@ more network trouble, lower plays sooner. The text frame {"type": "delay",
 "ms": N} changes it while connected, which restarts the client's speaker
 sessions. Without a delay the --latency-ms, --buffer-ms and --prebuffer-ms
 options apply. GET /hello answers without a token with a fixed JSON body,
-{"app": "soundripple", "kind": "relay", "protocol": 1}, so an app can tell a relay
-from other things at an address before it sends the token there. It holds nothing
-about this machine or the network. GET /devices?token=SECRET returns the
+{"app": "soundripple", "kind": "relay", "protocol": 1}. It holds nothing about this
+machine or the network. With ?nonce=RANDOM (16 to 64 letters, digits, - or _) the
+body also has "proof", the hex HMAC-SHA256 of the nonce keyed with the token. An app
+that knows the token checks the proof before it sends the token to an address it
+found by itself, so a lookalike host never receives it. GET /devices?token=SECRET returns the
 receivers found on the network as JSON, for a client to offer as a choice. Each
 has name, address, id, model, pairing, model_name (empty if unknown), port (its
 AirPlay RAOP port), default (matches a --target) and in_use (a client of this
@@ -87,6 +89,7 @@ log = logging.getLogger("relay")
 # text frames "speakers" and "delay" and the &target and &delay parameters.
 PROTOCOL_VERSION = 1
 HELLO = {"app": "soundripple", "kind": "relay", "protocol": PROTOCOL_VERSION}
+NONCE_RE = re.compile(r"[A-Za-z0-9_-]{16,64}")
 
 
 def _speakers(found):
@@ -732,7 +735,11 @@ class Relay:
         if self.bad_tokens.refused(self._who(connection, request)):
             return connection.respond(HTTPStatus.TOO_MANY_REQUESTS, "too many wrong tokens, try again later\n")
         if parts.path == "/hello":
-            response = connection.respond(HTTPStatus.OK, json.dumps(HELLO))
+            hello = dict(HELLO)
+            nonce = parse_qs(parts.query).get("nonce", [""])[0]
+            if NONCE_RE.fullmatch(nonce):
+                hello["proof"] = hello_proof(self.token, nonce)
+            response = connection.respond(HTTPStatus.OK, json.dumps(hello))
             del response.headers["Content-Type"]  # respond() adds text/plain, and setting another would be a second
             response.headers["Content-Type"] = "application/json"
             return response
@@ -1042,6 +1049,11 @@ def load_credentials(path):
             return json.load(f)
     except FileNotFoundError:
         return {}
+
+
+def hello_proof(token, nonce):
+    """What /hello?nonce=... returns: it shows the relay knows the token without saying it."""
+    return hmac.new(token.encode(), nonce.encode(), "sha256").hexdigest()
 
 
 def load_known(path):
