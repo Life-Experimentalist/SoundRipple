@@ -1596,7 +1596,8 @@ class BrowserZeroconf:
 
 
 class FakeBrowser:
-    def __init__(self, zc, types):
+    def __init__(self, zc, types, handlers=None):
+        assert handlers, "zeroconf needs a handler"
         self.types, self.cancelled = types, False
         BrowserZeroconf.made[-1].browsers.append(self)
 

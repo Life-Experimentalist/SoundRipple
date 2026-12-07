@@ -647,7 +647,8 @@ class Relay:
                 from zeroconf.asyncio import AsyncServiceBrowser, AsyncZeroconf
 
                 self.aiozc = AsyncZeroconf(ip_version=IPVersion.V4Only)
-                self.browser = AsyncServiceBrowser(self.aiozc.zeroconf, list(self.BROWSE_TYPES))
+                self.browser = AsyncServiceBrowser(self.aiozc.zeroconf, list(self.BROWSE_TYPES),
+                                                    handlers=[lambda **_: None])
                 await asyncio.sleep(self.BROWSE_WARM_S)
             return _speakers(await pyatv.scan(loop, timeout=self.BROWSE_SCAN_S,
                                               protocol={Protocol.RAOP, Protocol.AirPlay}, aiozc=self.aiozc))
