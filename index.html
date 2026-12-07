@@ -8,7 +8,7 @@
 <link rel="canonical" href="https://soundripple.example/">
 <meta name="theme-color" content="#E4EFEF">
 <meta name="color-scheme" content="light">
-<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
 
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="SoundRipple">
@@ -25,8 +25,8 @@
 <meta name="twitter:image" content="https://soundripple.example/og.png">
 <meta name="twitter:image:alt" content="Concentric ripple rings spreading from a teal dot, with the words SoundRipple and Android and Windows sound on your HomePod.">
 
-<link rel="preload" href="/fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin>
 
 <script type="application/ld+json">
 {
@@ -45,8 +45,8 @@
 </script>
 
 <style>
-@font-face{font-family:Bricolage;src:url(/fonts/bricolage.woff2) format("woff2");font-weight:200 800;font-display:swap}
-@font-face{font-family:Newsreader;src:url(/fonts/newsreader.woff2) format("woff2");font-weight:200 800;font-display:swap}
+@font-face{font-family:Bricolage;src:url(fonts/bricolage.woff2) format("woff2");font-weight:200 800;font-display:swap}
+@font-face{font-family:Newsreader;src:url(fonts/newsreader.woff2) format("woff2");font-weight:200 800;font-display:swap}
 :root{
   --pool:#E4EFEF; --chalk:#F7FAFA; --ink:#0F172A; --slate:#3A4A5E; --teal:#086B65; --lit:#2DD4BF; --mist:#B6C4D4;
   --display:Bricolage,"Arial Narrow",system-ui,sans-serif;
@@ -98,8 +98,11 @@ h1{font-size:clamp(2.6rem,6.4vw,5.2rem);line-height:.96;font-weight:760;letter-s
 .drop::after{content:"";position:absolute;left:-1px;top:-1px;width:2px;height:2px;border-radius:50%;border:1.3px solid var(--teal);transform:translate(-50%,-50%);animation:drop 1.7s cubic-bezier(.15,.6,.2,1) forwards;box-sizing:content-box}
 @keyframes drop{from{width:2px;height:2px;opacity:.9}to{width:520px;height:520px;opacity:0}}
 @media (prefers-reduced-motion:no-preference){
-  .ring{transform-box:fill-box;transform-origin:center;animation:out 2s cubic-bezier(.2,.7,.2,1) both;animation-delay:calc(.2s + var(--i)*.09s)}
+  .ring{transform-box:fill-box;transform-origin:center;animation:out 2s cubic-bezier(.2,.7,.2,1) both,wave 7s ease-in-out infinite;animation-delay:calc(.2s + var(--i)*.09s),calc(2.6s + var(--i)*.28s)}
   @keyframes out{from{transform:scale(.06);opacity:0}to{opacity:var(--o)}}
+  @keyframes wave{0%,60%,100%{opacity:var(--o);transform:scale(1)}30%{opacity:calc(var(--o)*1.7);transform:scale(1.018)}}
+  .source{transform-box:fill-box;transform-origin:center;animation:beat 3.5s ease-in-out infinite}
+  @keyframes beat{0%,100%{transform:scale(1)}50%{transform:scale(1.35)}}
 }
 @media (max-width:52rem){
   .hero{min-height:0}
@@ -224,13 +227,13 @@ footer p{margin:0 0 .4rem;max-width:46ch}
     </g><circle class="source" cx="500" cy="500" r="9"/></svg>
   </div>
   <div class="wrap bar">
-    <a class="brand" href="/" aria-label="SoundRipple, home"><img src="/logo.svg" alt="" width="34" height="34">SoundRipple</a>
+    <a class="brand" href="./" aria-label="SoundRipple, home"><img src="logo.svg" alt="" width="34" height="34">SoundRipple</a>
     <nav aria-label="Main">
       <a href="#ways">Three ways</a>
       <a href="#away">Away from home</a>
       <a href="#tried">What is proven</a>
       <a href="#install">Install</a>
-      <a href="https://github.com/example/soundripple">Source</a>
+      <a target="_blank" rel="noopener" href="https://github.com/example/soundripple">Source</a>
     </nav>
   </div>
   <div class="wrap">
@@ -239,7 +242,7 @@ footer p{margin:0 0 .4rem;max-width:46ch}
       <p class="lead">SoundRipple takes what your phone or PC is playing and sends it to AirPlay speakers, with no Apple device in between. Free and open source.</p>
       <div class="actions">
         <a class="btn solid" href="#ways">Pick a setup</a>
-        <a class="btn" href="https://github.com/example/soundripple/blob/main/docs/SETUP.md">Read the setup guide</a>
+        <a class="btn" target="_blank" rel="noopener" href="https://github.com/example/soundripple/blob/main/docs/SETUP.md">Read the setup guide</a>
       </div>
       <p class="status">Early software. It works on the maker's own phone and speakers, and some parts are not tried yet. <a href="#tried">Here is exactly which.</a></p>
     </div>
@@ -257,7 +260,7 @@ footer p{margin:0 0 .4rem;max-width:46ch}
           <h3>Phone, straight to the speakers</h3>
           <p class="who">For an Android phone on the same Wi-Fi as the speakers. The phone app runs the AirPlay code inside itself, so nothing else has to be installed. It needs Android 10 or newer on a 64-bit ARM phone.</p>
           <p class="verdict"><span class="mark open" aria-hidden="true"></span><span>New. On one phone it starts and lists the speakers. Playing sound from this mode is not confirmed yet.</span></p>
-          <p class="links"><a href="https://github.com/example/soundripple/blob/main/docs/INSTALL.md#android">Install the Android app</a></p>
+          <p class="links"><a target="_blank" rel="noopener" href="https://github.com/example/soundripple/blob/main/docs/INSTALL.md#android">Install the Android app</a></p>
         </div>
         <div class="path" role="img" aria-label="Your phone sends sound over AirPlay to the speaker, all on your home Wi-Fi">
           <div class="home"><span class="label">home Wi-Fi</span>
@@ -272,7 +275,7 @@ footer p{margin:0 0 .4rem;max-width:46ch}
           <h3>PC, straight to the speakers</h3>
           <p class="who">For a Windows PC on the same network as the speakers. The Windows app has a This PC mode that sends AirPlay itself. Its default, Auto, uses your relay when one answers and falls back to This PC.</p>
           <p class="verdict"><span class="mark open" aria-hidden="true"></span><span>Covered by automated tests. We have no listening test of the Windows app on record, so treat it as unconfirmed.</span></p>
-          <p class="links"><a href="https://github.com/example/soundripple/blob/main/docs/INSTALL.md#windows">Install the Windows app</a><a href="https://github.com/example/soundripple/blob/main/windows/README.md">Windows guide</a></p>
+          <p class="links"><a target="_blank" rel="noopener" href="https://github.com/example/soundripple/blob/main/docs/INSTALL.md#windows">Install the Windows app</a><a target="_blank" rel="noopener" href="https://github.com/example/soundripple/blob/main/windows/README.md">Windows guide</a></p>
         </div>
         <div class="path" role="img" aria-label="Your PC sends sound over AirPlay to the speaker, all on your home network">
           <div class="home"><span class="label">home network</span>
@@ -287,7 +290,7 @@ footer p{margin:0 0 .4rem;max-width:46ch}
           <h3>Phone or PC, through a relay</h3>
           <p class="who">A relay is a small Python program on a machine that stays on at home: a Raspberry Pi, a mini PC, a NAS, or a PC. Your devices send it audio and it talks AirPlay to the speakers. Several phones and PCs can share one relay, and it decides who plays on each speaker. This is the setup for casting from outside your home.</p>
           <p class="verdict"><span class="mark solid" aria-hidden="true"></span><span>Tried on real HomePods with an Android phone, and the sound came out clean. Reaching the relay from outside the home over a VPN has not been tried from a phone yet.</span></p>
-          <p class="links"><a href="https://github.com/example/soundripple/blob/main/docs/SETUP.md">Set up a relay</a><a href="https://github.com/example/soundripple/blob/main/docs/AGENT_SETUP.md">Have an AI agent do it</a></p>
+          <p class="links"><a target="_blank" rel="noopener" href="https://github.com/example/soundripple/blob/main/docs/SETUP.md">Set up a relay</a><a target="_blank" rel="noopener" href="https://github.com/example/soundripple/blob/main/docs/AGENT_SETUP.md">Have an AI agent do it</a></p>
         </div>
         <div class="path" role="img" aria-label="Your phone or PC, anywhere, sends audio over your own VPN to the relay at home. The relay sends AirPlay to the speaker, inside your home network.">
           <div class="node"><svg aria-hidden="true"><use href="#i-phone"/></svg>phone or PC</div>
@@ -320,7 +323,7 @@ footer p{margin:0 0 .4rem;max-width:46ch}
           <li>The apps take several relay addresses and try them in order, home address first, so the same setup works at home and away.</li>
         </ul>
         <p class="caveat">The VPN routes are written up in the docs. None has been tried from a phone yet, and the Cloudflare WARP route has not been tested with SoundRipple at all. Android runs one VPN at a time, so pick the one your phone can keep on.</p>
-        <p><a href="https://github.com/example/soundripple#reaching-the-relay-from-outside">Read how to reach a relay from outside</a></p>
+        <p><a target="_blank" rel="noopener" href="https://github.com/example/soundripple#reaching-the-relay-from-outside">Read how to reach a relay from outside</a></p>
       </div>
     </div>
   </div>
@@ -390,11 +393,11 @@ footer p{margin:0 0 .4rem;max-width:46ch}
       </div>
     </div>
     <div class="docs">
-      <a href="https://github.com/example/soundripple/blob/main/docs/INSTALL.md">Install guide</a>
-      <a href="https://github.com/example/soundripple/blob/main/docs/SETUP.md">Relay setup in plain steps</a>
-      <a href="https://github.com/example/soundripple/blob/main/docs/FAQ.md">FAQ</a>
+      <a target="_blank" rel="noopener" href="https://github.com/example/soundripple/blob/main/docs/INSTALL.md">Install guide</a>
+      <a target="_blank" rel="noopener" href="https://github.com/example/soundripple/blob/main/docs/SETUP.md">Relay setup in plain steps</a>
+      <a target="_blank" rel="noopener" href="https://github.com/example/soundripple/blob/main/docs/FAQ.md">FAQ</a>
     </div>
-    <p class="agent">If you would rather have an AI agent do the relay setup, <a href="https://github.com/example/soundripple/blob/main/docs/AGENT_SETUP.md">there are prompts ready to paste</a> for Claude Code, Codex, Gemini CLI and Cursor. They ask before installing anything and never read your token.</p>
+    <p class="agent">If you would rather have an AI agent do the relay setup, <a target="_blank" rel="noopener" href="https://github.com/example/soundripple/blob/main/docs/AGENT_SETUP.md">there are prompts ready to paste</a> for Claude Code, Codex, Gemini CLI and Cursor. They ask before installing anything and never read your token.</p>
   </div>
 </section>
 </main>
@@ -402,12 +405,12 @@ footer p{margin:0 0 .4rem;max-width:46ch}
 <footer>
   <div class="wrap">
     <div>
-      <p>SoundRipple is free software under the <a href="https://github.com/example/soundripple/blob/main/LICENSE">Apache License 2.0</a>. It has no telemetry and no accounts.</p>
+      <p>SoundRipple is free software under the <a target="_blank" rel="noopener" href="https://github.com/example/soundripple/blob/main/LICENSE">Apache License 2.0</a>. It has no telemetry and no accounts.</p>
       <p>Not affiliated with Apple. AirPlay and HomePod are trademarks of Apple Inc.</p>
     </div>
     <div>
-      <p><a href="https://github.com/example/soundripple">Source code</a></p>
-      <p><a href="https://github.com/example/soundripple/blob/main/CONTRIBUTING.md">Contributing</a></p>
+      <p><a target="_blank" rel="noopener" href="https://github.com/example/soundripple">Source code</a></p>
+      <p><a target="_blank" rel="noopener" href="https://github.com/example/soundripple/blob/main/CONTRIBUTING.md">Contributing</a></p>
     </div>
   </div>
 </footer>
