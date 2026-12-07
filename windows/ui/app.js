@@ -523,6 +523,15 @@ async function findNearby() {
     return;
   }
   if (!found) return;
+  if (found.state === "joined") {
+    $("addresses").value = found.addresses;
+    $("nearby-text").textContent = "Connected to " + found.name + " (" + found.host + "). Nothing to type.";
+    $("nearby-connect").hidden = true;
+    $("nearby").hidden = false;
+    saveSoon();
+    showPhone();
+    return;
+  }
   const ready = found.state === "ready";
   $("nearby-text").textContent = ready
     ? "Relay found: " + found.name + " (" + found.host + ")"

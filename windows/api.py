@@ -33,9 +33,11 @@ def phone_relay(address):
 
 class Api:
     def __init__(self, settings_file=None, source_factory=capture.Capture, list_devices=capture.list_devices,
-                 title_bar=None, local_engine=None, finder=discover.find):
+                 title_bar=None, local_engine=None, finder=discover.find,
+                 joiner=None):
         self._file = settings_file
         self._finder = finder      # looks for a relay near this PC (tests give a fake one)
+        self._joiner = joiner      # joins a relay on the home network, None leaves it alone
         self._nearby = None        # the relay find_nearby last offered, for use_nearby
         self._engine = local_engine or engine.Engine()  # starts only when first used
         self._source_factory = source_factory
@@ -177,6 +179,11 @@ class Api:
         Blocks for a few seconds, so call it with await. The token is never sent to a host
         that did not prove it holds it."""
         saved = client.split_addresses(self._settings["addresses"])
+        # Nothing saved yet: a relay on this network can be joined without any typing.
+        if self._joiner and not saved and self._settings["mode"] != "direct":
+            joined = self._join()
+            if joined:
+                return joined
         try:
             found = self._finder(saved)
         except Exception:
@@ -193,6 +200,20 @@ class Api:
             self._nearby = dict(relay, line=discover.address_line(relay, login[0]))
         return {"name": relay["name"], "host": relay["host"],
                 "state": "ready" if self._nearby else "needs_setup"}
+
+    def _join(self):
+        try:
+            relay = self._joiner()
+        except Exception:
+            return None
+        if not relay:
+            return None
+        with self._save_lock:
+            if self._settings["addresses"].strip():  # typed in the meantime
+                return None
+            self._merge_settings({"addresses": relay["line"]})
+        return {"name": relay["name"], "host": relay["host"], "state": "joined",
+                "addresses": self._settings["addresses"]}
 
     def use_nearby(self):
         """Put the relay find_nearby offered first in the saved addresses. Returns the new

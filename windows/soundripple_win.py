@@ -21,6 +21,7 @@ import webview  # noqa: E402
 import client  # noqa: E402
 import tray  # noqa: E402
 import updates  # noqa: E402
+import discover
 from api import Api  # noqa: E402
 
 TITLE = "SoundRipple"
@@ -56,7 +57,7 @@ def main():
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
     except Exception:
         pass
-    api = Api(title_bar=set_title_bar)
+    api = Api(title_bar=set_title_bar, joiner=discover.join_home)
     settings = client.load_settings()
     theme = settings["theme"]
     dark = windows_is_dark() if theme == "system" else theme == "dark"

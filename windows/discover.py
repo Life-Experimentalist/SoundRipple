@@ -41,6 +41,7 @@ VPN_STARTS = ("wg", "zt", "tap", "tun", "wt")
 NOT_VPN_PARTS = ("tailscale", "warp", "docker", "vethernet", "vmware", "hyper-v", "virtualbox",
                  "wsl", "podman", "bluetooth", "loopback")
 SKIP_RANGE = ipaddress.ip_network("100.64.0.0/10")  # what Tailscale uses: too big to sweep
+DEVICE_KEY_RE = re.compile(r"(d-[0-9a-f]{12})\.[A-Za-z0-9_-]{32,64}")
 PRIVATE_RANGES = tuple(map(ipaddress.ip_network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
 # The only addresses discovery asks or sends the token to: private, or the VPN range (CGNAT).
 # Never a public address, loopback or link-local.
@@ -131,7 +132,10 @@ def probe_hello(host, port, secure=False, token=None, timeout=PROBE_TIMEOUT):
     nonce = secrets.token_hex(16)
     conn = (http.client.HTTPSConnection if secure else http.client.HTTPConnection)(host, port, timeout=timeout)
     try:
-        conn.request("GET", f"/hello?nonce={nonce}", headers={"Host": dialed})
+        # A key this app got by joining names itself, so the relay proves with that key.
+        mine = DEVICE_KEY_RE.fullmatch(token or "")
+        path = f"/hello?nonce={nonce}" + (f"&id={mine[1]}" if mine else "")
+        conn.request("GET", path, headers={"Host": dialed})
         response = conn.getresponse()
         body = response.read(2048)
         if response.status != 200:
@@ -141,7 +145,7 @@ def probe_hello(host, port, secure=False, token=None, timeout=PROBE_TIMEOUT):
             return None
         name = clean_name(data.get("name")) if isinstance(data.get("name"), str) else ""
         if token is None:
-            return {"name": name, "verified": False}
+            return {"name": name, "verified": False, "join": data.get("join") is True}
         proof = data.get("proof")
         want = hmac.new(token.encode(), f"{nonce}|{dialed}".encode(), "sha256").hexdigest()
         if isinstance(proof, str) and hmac.compare_digest(proof.encode(), want.encode()):
@@ -336,6 +340,69 @@ def find(addresses, resolve=resolve_name, run=cli_output, adapters=None, probe=p
             return [{"host": h, "port": p, "secure": secure, "name": a["name"], "verified": a["verified"]}
                     for h, p, a in found]
     return []
+
+
+# Joining: on the home network a relay gives each app its own key, so nothing is typed
+
+def attached(host, adapters=None):
+    """Whether host is on a network this PC is plugged into or has on Wi-Fi, not behind a VPN."""
+    if adapters is None:
+        try:
+            import ifaddr
+            adapters = ifaddr.get_adapters()
+        except Exception:
+            return False
+    try:
+        there = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if not any(there in private for private in PRIVATE_RANGES):
+        return False
+    for adapter in adapters:
+        names = [n.lower() for n in (adapter.name, adapter.nice_name) if isinstance(n, str)]
+        if any(p in n for n in names for p in VPN_PARTS + NOT_VPN_PARTS) or any(
+                n.startswith(VPN_STARTS) for n in names):
+            continue
+        for ip in adapter.ips:
+            if isinstance(ip.ip, str) and ip.ip != host and there in ipaddress.ip_network(
+                    f"{ip.ip}/{ip.network_prefix}", strict=False):
+                return True
+    return False
+
+
+def ask_to_join(host, port, name, timeout=3.0):
+    """The key the relay at host:port gives this app, or None."""
+    conn = http.client.HTTPConnection(host, port, timeout=timeout)
+    try:
+        conn.request("GET", f"/join?name={quote(name, safe='')}",
+                     headers={"Host": f"{host}:{port}", "X-SoundRipple-Join": "1"})
+        response = conn.getresponse()
+        body = response.read(2048)
+        if response.status == 200:
+            key = json.loads(body).get("key")
+            if isinstance(key, str) and DEVICE_KEY_RE.fullmatch(key):
+                return key
+    except (OSError, http.client.HTTPException, ValueError, AttributeError, RecursionError):
+        pass
+    finally:
+        conn.close()
+    return None
+
+
+def join_home(name=None, browse=browse_mdns, probe=probe_hello, ask=ask_to_join, near=attached):
+    """Join the one relay on the home network that offers it: {"host", "port", "name", "line"},
+    or None. Only announcements from a directly attached network count, and with two different
+    relays there nothing is joined: a person should choose."""
+    found = probe_all(browse(), False, None, probe, near)
+    offering = [(h, p, a) for h, p, a in found if a.get("join")]
+    if len({(a["name"], p) for _, p, a in offering}) != 1:
+        return None
+    host, port, answer = offering[0]
+    key = ask(host, port, clean_name(name or socket.gethostname()))
+    if key is None:
+        return None
+    line = address_line({"host": host, "port": port, "secure": False}, key)
+    return {"host": host, "port": port, "name": answer["name"], "line": line}
 
 
 def address_line(relay, token):
