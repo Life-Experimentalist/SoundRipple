@@ -25,6 +25,7 @@ These rules come from [skills/soundripple-relay-setup/SKILL.md](../skills/soundr
 - It asks before it touches a firewall, shows you the exact rule first, and never turns a firewall off.
 - It keeps the relay private: no public web address, no router port forward, no public tunnel.
 - It never reads or prints your token. You run the two commands that print it yourself, in your own terminal, and you do not paste their output back.
+- It treats VPN and tunnel secrets the same way: it does not read or print tunnel credential files, `cert.pem`, API tokens or Tailscale auth keys, and you do the sign-ins yourself.
 
 If you do paste a token into the chat by mistake, treat it as leaked. Delete `~/soundripple/relay.env`, run the installer again with the same options (it makes a new token), then enter the new one in every app.
 
@@ -44,6 +45,7 @@ Rules you must follow:
 4. Never read, print or repeat my token. Do not open relay.env, credentials.json or the app settings file, and do not run commands that would show them. I will run deploy/install.sh and "relay.py --show-setup" myself in my own terminal, because they print the token. Do not ask me to paste their output. Ask only whether it worked, or for an error message with any token removed.
 5. Do not play sound yourself. Ask me to play something and tell you whether I hear it.
 6. The apps can find a relay on the same network, but they still need the token. The setup link from "relay.py --show-setup" gives them both. If the app finds nothing, I type the address in.
+7. Never read, print or repeat a VPN or tunnel secret either: tunnel credential files, cert.pem, API tokens, Tailscale auth keys. I do the sign-ins myself.
 
 Start by asking what I want to cast from (Windows PC or Android phone), whether I want to use it only at home or also away from home, and whether a relay is already installed on the relay computer. Some setups need no relay, and docs/SETUP.md says which.
 ```
@@ -53,7 +55,7 @@ Start by asking what I want to cast from (Windows PC or Android phone), whether 
 ```text
 My SoundRipple relay is installed but the app cannot reach it, finds no speakers, or plays no sound. Read docs/SETUP.md in this folder, especially "When something goes wrong", "Firewall" and "Check that the address works". Help me find the cause one check at a time.
 
-Rules: ask before installing anything or changing any setting. Ask before touching a firewall, show me the exact rule first, and never disable or restart a firewall. Never read, print or repeat my token, and do not open relay.env, credentials.json or the app settings file. I will run any command that prints the token myself and will not paste its output. The app may find the relay by itself, but it still needs the token from the setup link.
+Rules: ask before installing anything or changing any setting. Ask before touching a firewall, show me the exact rule first, and never disable or restart a firewall. Never read, print or repeat my token, and do not open relay.env, credentials.json or the app settings file. The same goes for VPN and tunnel secrets (tunnel credential files, cert.pem, API tokens, auth keys). I will run any command that prints the token myself and will not paste its output. The app may find the relay by itself, but it still needs the token from the setup link.
 
 Start by asking what the app shows, what device I am casting from, and whether I am at home or away.
 ```

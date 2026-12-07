@@ -1,8 +1,8 @@
 # Reaching a relay over Cloudflare WARP
 
-For a user who already has their own Cloudflare Zero Trust organisation with their phone enrolled. The result: the relay's private address is reachable from that phone anywhere, on one port, with no public hostname. This has been set up once; casting through it from a phone on mobile data is not yet confirmed.
+For a user who already has their own Cloudflare Zero Trust organisation with their phone enrolled. The result: the relay's private address is reachable from that phone anywhere, on one port, with no public hostname. How far it has been tried: the Gateway rules, a user service for the tunnel, the route and the device profile were set up once, over the API, with a tunnel that already existed. The `cloudflared tunnel login`, `create` and `route ip add` commands below come from Cloudflare's documentation and have not been run for this guide. Casting through the result from a phone on mobile data is not yet confirmed.
 
-Rules: say what each step changes and wait for a yes. Never read or print a tunnel credentials file, a tunnel token or an API token. Do not edit an existing tunnel, rule or device profile when a new one will do (a tunnel configuration written over the API replaces all of it). Write down every id you create, so it can be removed.
+Rules: say what each step changes and wait for a yes. Never read or print a tunnel credentials file, `cert.pem`, a tunnel token or an API token. Do not edit an existing tunnel, rule or device profile when a new one will do (a tunnel configuration written over the API replaces all of it). Write down every id you create, so it can be removed.
 
 Placeholders: `ACCOUNT`, `RELAY_IP` (the relay computer's home address), `PORT` (8765), `EMAIL` (the user's Zero Trust login). Check field names against the current Cloudflare API before writing.
 
@@ -14,7 +14,7 @@ Placeholders: `ACCOUNT`, `RELAY_IP` (the relay computer's home address), `PORT` 
 
 ## 1. Gateway rules, before any route
 
-`POST /accounts/ACCOUNT/gateway/rules`, both enabled with `"filters": ["l4"]`, the allow rule with the lower precedence number:
+`POST /accounts/ACCOUNT/gateway/rules`, both enabled with `"filters": ["l4"]`, the allow rule with the lower precedence number (lower numbers are evaluated first):
 
 - allow: `"traffic": "net.dst.ip == RELAY_IP and net.dst.port == PORT"`, `"identity": "identity.email == \"EMAIL\""`
 - block: `"traffic": "net.dst.ip == RELAY_IP"`
@@ -23,7 +23,7 @@ The Gateway proxy for TCP must be on. If it is off, stop and ask: turning it on 
 
 ## 2. Tunnel, on a computer at home
 
-Install `cloudflared` if missing (ask first). The user runs the login, which opens a browser:
+Install `cloudflared` if missing (ask first). The user runs the login, which opens a browser and asks them to pick a domain on the account, so this way needs one. It saves `cert.pem`, which can manage every tunnel in the account. With no domain, create the tunnel in the dashboard instead (**Networking** > **Tunnels**) and let the user run the install command it shows, which holds a secret token.
 
 ```bash
 cloudflared tunnel login

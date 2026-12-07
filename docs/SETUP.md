@@ -131,6 +131,8 @@ These steps have not been tried with SoundRipple by us.
    sudo tailscale up --hostname=soundripple
    ```
 
+   If that computer is already on your tailnet, rename it with `sudo tailscale set --hostname=soundripple` instead. This changes its name for everything else that uses it.
+
 2. Install the Tailscale app on your phone or PC and sign in to the same account.
 3. Run `--show-setup` again (step 3 of the short version). It now lists a Tailscale address too. Put all the address lines, or the setup link, into the app.
 
