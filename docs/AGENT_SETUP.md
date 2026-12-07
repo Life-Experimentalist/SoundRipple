@@ -43,7 +43,7 @@ Rules you must follow:
 3. Keep the relay private. No public hostname, no router port forward, no public tunnel. For use away from home, suggest a private VPN I already use.
 4. Never read, print or repeat my token. Do not open relay.env, credentials.json or the app settings file, and do not run commands that would show them. I will run deploy/install.sh and "relay.py --show-setup" myself in my own terminal, because they print the token. Do not ask me to paste their output. Ask only whether it worked, or for an error message with any token removed.
 5. Do not play sound yourself. Ask me to play something and tell you whether I hear it.
-6. Do not tell me the app will find the relay by itself. I have to enter the addresses in the app.
+6. The apps can find a relay on the same network, but they still need the token. The setup link from "relay.py --show-setup" gives them both. If the app finds nothing, I type the address in.
 
 Start by asking what I want to cast from (Windows PC or Android phone), whether I want to use it only at home or also away from home, and whether a relay is already installed on the relay computer. Some setups need no relay, and docs/SETUP.md says which.
 ```

@@ -2,7 +2,7 @@
 
 The files in site/ carry the two addresses below literally. They are
 placeholders until the real ones exist. This script keeps them in one place
-(tools/site_config.json) and swaps them everywhere in site/ in one go.
+(tools/site_config.json) and swaps them everywhere in site/ and deploy/install.sh in one go.
 
 Show the current values and how often each is used:
     python tools/site_config.py
@@ -20,7 +20,8 @@ SUFFIXES = {".html", ".txt", ".xml"}
 
 
 def files():
-    return [p for p in sorted(SITE.rglob("*")) if p.is_file() and p.suffix in SUFFIXES]
+    site = [p for p in sorted(SITE.rglob("*")) if p.is_file() and p.suffix in SUFFIXES]
+    return site + [HERE.parent / "deploy" / "install.sh"]
 
 
 def count(text):
@@ -47,7 +48,7 @@ def main():
         config[key] = new
     CONFIG.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
     for key in ("domain", "repo"):
-        print(f"{key}: {config[key]} (used {count(config[key])} times in site/)")
+        print(f"{key}: {config[key]} (used {count(config[key])} times)")
 
 
 if __name__ == "__main__":

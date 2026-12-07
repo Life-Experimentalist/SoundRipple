@@ -4,11 +4,14 @@
 #
 # On the machine, from a copy of this repo:
 #     bash deploy/install.sh --target "Living Room" --volume 20
+# Or in one command, which downloads the source first:
+#     curl -fsSL https://github.com/example/soundripple/raw/main/deploy/install.sh | bash -s -- --target "Living Room"
 #
 # It creates ~/soundripple with its own Python venv, writes a config file with a
 # freshly generated token, and installs one systemd service called soundripple.
 # It does not touch any other service on the machine.
 set -euo pipefail
+{ # read the whole script before running it, so a cut-off download does nothing
 
 TARGETS=()
 VOLUME="20"
@@ -32,7 +35,17 @@ done
 TARGET_ARGS=""
 for t in "${TARGETS[@]}"; do TARGET_ARGS="$TARGET_ARGS --target \"$t\""; done
 
-SRC="$(cd "$(dirname "$0")/.." && pwd)/relay"
+SELF="${BASH_SOURCE[0]:-}"
+SRC=""
+if [ -n "$SELF" ]; then SRC="$(cd "$(dirname "$SELF")/.." && pwd)/relay"; fi
+if [ ! -f "$SRC/relay.py" ]; then
+  REPO="${SOUNDRIPPLE_REPO:-https://github.com/example/soundripple}"
+  TMP="$(mktemp -d)"
+  trap 'rm -rf "$TMP"' EXIT
+  echo "Downloading SoundRipple from $REPO"
+  curl -fsSL "$REPO/archive/refs/heads/main.tar.gz" | tar -xz -C "$TMP" --strip-components=1
+  SRC="$TMP/relay"
+fi
 DEST="$HOME/soundripple"
 mkdir -p "$DEST"
 cp "$SRC/relay.py" "$SRC/live_pcm.py" "$SRC/pair.py" "$DEST/"
@@ -88,3 +101,5 @@ echo "Installed. Relay listens on port $PORT."
 echo "Token (paste into the app): $(grep SOUNDRIPPLE_TOKEN "$DEST/relay.env" | cut -d= -f2)"
 echo "Full address lines for the app: $DEST/.venv/bin/python $DEST/relay.py --show-setup --port $PORT"
 echo "Logs: journalctl ${USER_SERVICE:+--user }-u soundripple -f"
+exit 0
+}
