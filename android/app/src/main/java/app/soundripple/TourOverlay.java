@@ -83,6 +83,8 @@ final class TourOverlay extends FrameLayout {
                                 + "default goes back to the speakers the relay was started with. Several "
                                 + "speakers may drift slightly apart. If a speaker needs pairing, that is "
                                 + "done on the relay, not in this app."),
+                new Step(R.id.volumeCard, "Speaker volume",
+                        "Once a cast is playing, this slider sets how loud the speakers are."),
                 new Step(R.id.muteCard, "Turn this phone down",
                         "Normally the phone keeps playing the sound too. With this on, its media volume goes "
                                 + "to the lowest step while casting and back when you stop. A change takes "

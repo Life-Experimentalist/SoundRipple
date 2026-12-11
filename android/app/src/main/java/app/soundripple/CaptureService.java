@@ -71,6 +71,9 @@ public class CaptureService extends Service {
     /** The delay setting changed during a cast; EXTRA_DELAY holds it in ms. */
     public static final String ACTION_DELAY = "app.soundripple.DELAY";
     public static final String EXTRA_DELAY = "delay";
+    /** The speaker volume slider moved; EXTRA_VOLUME holds 0 to 100. */
+    public static final String ACTION_VOLUME = "app.soundripple.VOLUME";
+    public static final String EXTRA_VOLUME = "volume";
     /** The mobile data switch changed during a cast. */
     public static final String ACTION_NETWORK = "app.soundripple.NETWORK";
     /** "This phone (no relay)": no address is given, the app runs the relay itself. */
@@ -123,6 +126,8 @@ public class CaptureService extends Service {
     /** Read by the activity to show what is happening. */
     public static volatile boolean running = false;
     public static volatile String status = "Idle";
+    /** The speakers' volume as the relay reports it, 0 to 100; -1 while it is not known. */
+    static volatile int speakerVolume = -1;
     static volatile Phase phase = Phase.IDLE;
     /** Why the cast is held back from the network, ALLOWED when it is not. */
     static volatile NetPolicy.Verdict blocked = NetPolicy.Verdict.ALLOWED;
@@ -217,6 +222,19 @@ public class CaptureService extends Service {
             if (ws != null) {
                 ws.send("{\"type\":\"delay\",\"ms\":"
                         + intent.getIntExtra(EXTRA_DELAY, DEFAULT_DELAY_MS) + "}");
+            }
+            return START_NOT_STICKY;
+        }
+        if (ACTION_VOLUME.equals(intent.getAction())) {
+            if (!running) {
+                stopSelf(startId);
+                return START_NOT_STICKY;
+            }
+            WebSocket ws = socket;
+            int level = intent.getIntExtra(EXTRA_VOLUME, -1);
+            if (ws != null && level >= 0) {
+                ws.send("{\"type\":\"volume\",\"level\":" + level + "}");
+                speakerVolume = level;
             }
             return START_NOT_STICKY;
         }
@@ -387,6 +405,7 @@ public class CaptureService extends Service {
         }
         // A new connection starts clean; the relay reports again if something is still wrong.
         speakerNotice = "";
+        speakerVolume = -1;
         if (downSince != 0) {
             tries++;
         }
@@ -456,6 +475,11 @@ public class CaptureService extends Service {
             @Override
             public void onMessage(WebSocket ws, String text) {
                 if (ws != socket) {
+                    return;
+                }
+                int level = parseVolume(text);
+                if (level >= 0) {
+                    speakerVolume = level;
                     return;
                 }
                 String notice = parseSpeakerNotice(text);
@@ -623,6 +647,17 @@ public class CaptureService extends Service {
             return u.getPort() > 0 ? h + ":" + u.getPort() : h;
         } catch (Exception e) {
             return "relay";
+        }
+    }
+
+    /** The level of a "volume" message from the relay, or -1 for anything else. */
+    private static int parseVolume(String text) {
+        try {
+            JSONObject message = new JSONObject(text);
+            int level = message.optInt("level", -1);
+            return "volume".equals(message.optString("type")) && level <= 100 ? level : -1;
+        } catch (JSONException e) {
+            return -1;
         }
     }
 
@@ -797,6 +832,7 @@ public class CaptureService extends Service {
             noteDrop(true, "network not allowed for casting");
         }
         speakerNotice = "";
+        speakerVolume = -1;
         speakerMissing = false;
         reconnectLine = "";
         status = blockedText(blocked);
@@ -917,6 +953,7 @@ public class CaptureService extends Service {
             DirectEngine.release();
         }
         speakerNotice = "";
+        speakerVolume = -1;
         if (record != null) {
             try {
                 record.stop();

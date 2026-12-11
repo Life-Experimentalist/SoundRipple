@@ -99,6 +99,8 @@ public class MainActivity extends AppCompatActivity {
     private Slider delaySlider;
     private TextView delayLabel;
     private boolean delayTouched;
+    private Slider volumeSlider;
+    private boolean volumeTouched;
     private final OkHttpClient http = new OkHttpClient.Builder()
             .connectTimeout(4, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
@@ -115,6 +117,7 @@ public class MainActivity extends AppCompatActivity {
                     : problem.isEmpty() ? idleStatus() : problem);
             startButton.setText(CaptureService.running ? "Stop" : "Start casting");
             updateNetworkButton();
+            showVolume();
             handler.postDelayed(this, 500);
         }
     };
@@ -245,6 +248,30 @@ public class MainActivity extends AppCompatActivity {
         int delay = prefs.getInt(CaptureService.PREF_DELAY, CaptureService.DEFAULT_DELAY_MS);
         delaySlider.setValue(delay);
         delayLabel.setText("Delay: " + delay + " ms");
+
+        volumeSlider = findViewById(R.id.volumeSlider);
+        volumeSlider.addOnChangeListener((slider, value, fromUser) -> {
+            if (fromUser) {
+                // Posted for the same reason as the delay slider above.
+                slider.post(() -> {
+                    if (!volumeTouched) {
+                        sendVolume();
+                    }
+                });
+            }
+        });
+        volumeSlider.addOnSliderTouchListener(new Slider.OnSliderTouchListener() {
+            @Override
+            public void onStartTrackingTouch(Slider slider) {
+                volumeTouched = true;
+            }
+
+            @Override
+            public void onStopTrackingTouch(Slider slider) {
+                volumeTouched = false;
+                sendVolume();
+            }
+        });
 
         startButton = findViewById(R.id.startButton);
         startButton.setOnClickListener(v -> onButton());
@@ -620,6 +647,26 @@ public class MainActivity extends AppCompatActivity {
     /** The slider rounded to its 50 ms steps: accessibility services can set any number. */
     private int sliderDelay() {
         return Math.round(delaySlider.getValue() / 50) * 50;
+    }
+
+    /** The slider follows the speakers, except while a finger is on it. */
+    private void showVolume() {
+        int level = CaptureService.running ? CaptureService.speakerVolume : -1;
+        volumeSlider.setEnabled(level >= 0);
+        if (level >= 0 && !volumeTouched) {
+            volumeSlider.setValue(level);
+        }
+        ((TextView) findViewById(R.id.volumeHelp)).setText(level >= 0
+                ? "Sets the volume on the speakers themselves."
+                : "Works while casting.");
+    }
+
+    private void sendVolume() {
+        if (CaptureService.running) {
+            startService(new Intent(this, CaptureService.class)
+                    .setAction(CaptureService.ACTION_VOLUME)
+                    .putExtra(CaptureService.EXTRA_VOLUME, Math.round(volumeSlider.getValue())));
+        }
     }
 
     /** Remember a changed delay and hand it to a running cast. */
