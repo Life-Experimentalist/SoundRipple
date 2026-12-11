@@ -154,6 +154,17 @@ def frame_delay(message):
     return clamp_delay(data["ms"])
 
 
+def frame_volume(message):
+    """The level in a {"type": "volume", "level": N} text frame, kept in 0..100, or None."""
+    try:
+        data = json.loads(message)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(data, dict) or data.get("type") != "volume" or type(data.get("level")) is not int:
+        return None
+    return max(0, min(100, data["level"]))
+
+
 # Home networks use these private ranges.
 LAN_NETWORKS = tuple(map(ipaddress.ip_network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
 # Container, VM and VPN interfaces use those ranges too, so they are skipped by name:
@@ -545,6 +556,7 @@ class Client:
         self.websocket = websocket
         self.label = label
         self.delay_ms = delay_ms           # None: the relay's own latency settings
+        self.volume = None                 # speaker volume it asked for; None: leave the speaker's own
         self.last_audible = float("-inf")  # loop time of the last non-silent audio
         self.audible_since = 0.0           # loop time the current run of sound started
         self.restarted_at = 0.0            # loop time sound last began after more than IDLE_S without
@@ -605,6 +617,7 @@ class Relay:
         self.bad_tokens = BadTokens()
         self.proof_limit = ProofLimit()
         self.volume = volume
+        self.volume_tasks = set()  # keeps them from being garbage collected
         # Unused (control, timing) UDP port pairs. None leaves pyatv to pick random ports.
         self.free_ports = None if udp_ports is None else {
             (port, port + 1) for port in range(udp_ports[0], udp_ports[1], 2)}
@@ -782,6 +795,11 @@ class Relay:
         watch = getattr(reader, "watch", None)
 
         def accepted():
+            client = getattr(reader, "owner", None)
+            if client is not None:
+                task = asyncio.create_task(self._tell_volume(client, reader.atv))
+                self.volume_tasks.add(task)
+                task.add_done_callback(self.volume_tasks.discard)
             if watch is not None:
                 watch.accepted = True
             log.info("Streaming to %s", name)
@@ -799,8 +817,14 @@ class Relay:
                 # This runs in the session's own task, so other sessions keep their own delay.
                 live_pcm.session_delay_ms.set(getattr(reader, "delay_ms", None))
                 live_pcm.session_watch.set(watch)
+                reader.atv = atv
+                wanted = getattr(getattr(reader, "owner", None), "volume", None)
+                if wanted is None:
+                    wanted = self.volume
+                if wanted is not None:
+                    await self._volume_on(atv, name, wanted)  # stream_file takes no volume itself
                 log.info("Connecting to %s", name)
-                await atv.stream.stream_file(reader, volume=self.volume)
+                await atv.stream.stream_file(reader)
             finally:
                 atv.close()
                 log.info("Stopped streaming to %s", name)
@@ -815,6 +839,31 @@ class Relay:
         finally:
             if ports:
                 self.free_ports.add(ports)
+
+    async def _volume_on(self, atv, name, level):
+        try:
+            await atv.audio.set_volume(float(level))
+        except Exception as ex:
+            log.info("Could not set the volume of %s (%r)", name, ex)
+
+    async def _tell_volume(self, client, atv):
+        """Say how loud a speaker is, so the sender's slider starts from there."""
+        try:
+            level = client.volume if client.volume is not None else round(atv.audio.volume)
+            await client.websocket.send(json.dumps({"type": "volume", "level": level}))
+        except Exception as ex:
+            log.debug("No volume to report (%r)", ex)
+
+    def _set_volume(self, client, level):
+        """Apply to every speaker this client is playing on; later sessions get it too."""
+        client.volume = level
+        for name, conf in client.targets:
+            slot = self.slots.get(conf.identifier)
+            atv = getattr(getattr(slot, "reader", None), "atv", None)
+            if slot is not None and slot.owner is client and atv is not None:
+                task = asyncio.create_task(self._volume_on(atv, name, level))
+                self.volume_tasks.add(task)
+                task.add_done_callback(self.volume_tasks.discard)
 
     def _token_ok(self, query):
         supplied = (query.get("token") or [""])[0]
@@ -973,6 +1022,7 @@ class Relay:
         self.dropped.pop(conf.identifier, None)
         reader = asyncio.StreamReader()
         reader.delay_ms = client.delay_ms
+        reader.owner = client
         reader.shared = client.feed
         reader.watch = live_pcm.SessionWatch(name)
         task = asyncio.create_task(self._play(reader, name, conf, after))
@@ -1171,7 +1221,11 @@ class Relay:
         try:
             async for message in websocket:
                 if not isinstance(message, bytes):
-                    self._set_delay(client, frame_delay(message))
+                    level = frame_volume(message)
+                    if level is not None:
+                        self._set_volume(client, level)
+                    else:
+                        self._set_delay(client, frame_delay(message))
                     continue
                 if dump:
                     dump.write(message)

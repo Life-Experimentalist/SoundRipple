@@ -1786,6 +1786,57 @@ async def test_join_over_http():
             assert not relay._token_ok({"token": [key]})
 
 
+async def test_volume():
+    atvs = []
+
+    def speaker():
+        atv = FakeAtv()
+        atv.set = []
+
+        async def set_volume(level):
+            atv.set.append(level)
+            atv.audio.volume = level
+
+        atv.audio = types.SimpleNamespace(volume=33.0, set_volume=set_volume)
+        atvs.append(atv)
+        return atv
+
+    async def connect_fake(conf):
+        return speaker()
+
+    relay = r.Relay([], "tok")
+    relay.devices = [dev("A"), dev("B")]
+    relay.scanned_at = time.monotonic() + 1e9
+    relay.TAKEOVER_S = 0
+    relay._connect = connect_fake
+    swapped, r.Relay._play = r.Relay._play, real_play
+    try:
+        async with serve(relay.handler, "127.0.0.1", 0) as server:
+            port = server.sockets[0].getsockname()[1]
+            phone = await connect(f"ws://127.0.0.1:{port}/?token=tok&target=A&target=B")
+            await phone.send(loud()); await asyncio.sleep(0.1)
+            assert len(atvs) == 2 and not any(a.set for a in atvs), "volume touched without being asked"
+            atvs[0].reader.on_open()
+            told = json.loads(await asyncio.wait_for(phone.recv(), 2))
+            while told["type"] != "volume":
+                told = json.loads(await asyncio.wait_for(phone.recv(), 2))
+            assert told["level"] == 33, told
+            await phone.send('{"type": "volume", "level": 250}'); await asyncio.sleep(0.1)
+            assert [a.set for a in atvs] == [[100.0], [100.0]], [a.set for a in atvs]
+            await phone.send('{"type": "volume", "level": 20}')
+            await phone.send('{"type": "delay", "ms": 900}'); await asyncio.sleep(0.05)
+            for atv in atvs[:2]:
+                atv.finish.set()  # the fake does not end on its own when its audio does
+            await asyncio.sleep(0.1)
+            assert [a.set for a in atvs[2:]] == [[20.0], [20.0]], "a restarted session lost the volume"
+            await phone.close()
+            for atv in atvs:
+                atv.finish.set()
+            await asyncio.sleep(0.1)
+    finally:
+        r.Relay._play = swapped
+
+
 async def main():
     r.Relay._play = fake_play
     relay = r.Relay([], "tok")
@@ -1852,6 +1903,7 @@ async def main():
     await test_delay_sets_the_buffering()
     test_parse_delay()
     await test_changing_the_delay_restarts_the_session()
+    await test_volume()
     await test_takeover_needs_sustained_sound()
     await test_watching_a_real_connection()
     await test_source_ends_when_the_connection_is_lost()
