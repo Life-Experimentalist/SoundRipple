@@ -74,6 +74,8 @@ public class CaptureService extends Service {
     /** The speaker volume slider moved; EXTRA_VOLUME holds 0 to 100. */
     public static final String ACTION_VOLUME = "app.soundripple.VOLUME";
     public static final String EXTRA_VOLUME = "volume";
+    /** Another app was picked during a cast; EXTRA_UID holds it. */
+    public static final String ACTION_APP = "app.soundripple.APP";
     /** The mobile data switch changed during a cast. */
     public static final String ACTION_NETWORK = "app.soundripple.NETWORK";
     /** "This phone (no relay)": no address is given, the app runs the relay itself. */
@@ -152,6 +154,9 @@ public class CaptureService extends Service {
     private String cfId, cfSecret;
     /** The media volume before the cast turned it down, or -1 when it did not. */
     private int volumeBefore = -1;
+    /** The capture for a newly picked app, taken over by the capture thread. */
+    private AudioRecord nextRecord;
+    private final Object recordLock = new Object();
     private volatile String connectedTo = "";
     /** What the relay says is wrong with the speakers; empty when all is well. */
     private volatile String speakerNotice = "";
@@ -235,6 +240,24 @@ public class CaptureService extends Service {
             if (ws != null && level >= 0) {
                 ws.send("{\"type\":\"volume\",\"level\":" + level + "}");
                 speakerVolume = level;
+            }
+            return START_NOT_STICKY;
+        }
+        if (ACTION_APP.equals(intent.getAction())) {
+            if (!running) {
+                stopSelf(startId);
+                return START_NOT_STICKY;
+            }
+            try {
+                AudioRecord next = buildRecord(intent.getIntExtra(EXTRA_UID, -1));
+                synchronized (recordLock) {
+                    if (nextRecord != null) {
+                        nextRecord.release();
+                    }
+                    nextRecord = next;
+                }
+            } catch (Exception | Error e) {
+                Log.w(TAG, "Could not switch the captured app", e);
             }
             return START_NOT_STICKY;
         }
@@ -896,6 +919,14 @@ public class CaptureService extends Service {
         try {
             record.startRecording();
             while (running) {
+                synchronized (recordLock) {
+                    if (running && nextRecord != null) {
+                        record.release();
+                        record = nextRecord;
+                        nextRecord = null;
+                        record.startRecording();
+                    }
+                }
                 int n = record.read(buf, 0, buf.length);
                 if (n <= 0) {
                     continue;
@@ -919,7 +950,6 @@ public class CaptureService extends Service {
                 if (now - lastLoud > SILENCE_PAUSE_MS) {
                     showStatus(!everLoud && now - started > NO_AUDIO_WARN_MS
                             ? "Connected, but no sound captured. Is the chosen app playing? "
-                                    + "If Android asked what to share, choose the entire screen. "
                                     + "Some apps block capture."
                             : "Connected to " + connectedTo + ", no audio playing");
                     continue;
@@ -954,13 +984,19 @@ public class CaptureService extends Service {
         }
         speakerNotice = "";
         speakerVolume = -1;
-        if (record != null) {
-            try {
-                record.stop();
-            } catch (Exception ignored) {
+        synchronized (recordLock) {
+            if (nextRecord != null) {
+                nextRecord.release();
+                nextRecord = null;
             }
-            record.release();
-            record = null;
+            if (record != null) {
+                try {
+                    record.stop();
+                } catch (Exception ignored) {
+                }
+                record.release();
+                record = null;
+            }
         }
         if (projection != null) {
             // Cleared first, so the onStop callback sees that this one is no longer current.

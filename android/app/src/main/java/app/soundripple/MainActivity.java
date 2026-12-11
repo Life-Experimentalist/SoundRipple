@@ -10,6 +10,7 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.drawable.Drawable;
+import android.media.projection.MediaProjectionConfig;
 import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
 import android.os.Build;
@@ -835,11 +836,7 @@ public class MainActivity extends AppCompatActivity {
         addChosen(box, icon != null ? icon : getDrawable(R.drawable.ic_all_apps), label);
         appHelp.setText(pkg.isEmpty()
                 ? "Everything on the phone that plays music, video or games is sent. Calls are never sent."
-                : "Only the sound of " + label + " is sent, the rest stays on the phone."
-                        // The choice in Android's own prompt only exists from Android 14.
-                        + (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
-                        ? " Android also asks what to share when you press Start: choose the "
-                        + "entire screen. The app picked here is still the only one sent." : ""));
+                : "Only the sound of " + label + " is sent, the rest stays on the phone.");
     }
 
     private void addChosen(ViewGroup box, Drawable picture, String name) {
@@ -1263,6 +1260,11 @@ public class MainActivity extends AppCompatActivity {
                         row -> {
                             prefs.edit().putString("pkg", row.key).apply();
                             showChosenApp();
+                            if (CaptureService.running) {
+                                startService(new Intent(this, CaptureService.class)
+                                        .setAction(CaptureService.ACTION_APP)
+                                        .putExtra(CaptureService.EXTRA_UID, chosenUid()));
+                            }
                             dialog.dismiss();
                         });
             });
@@ -1317,10 +1319,25 @@ public class MainActivity extends AppCompatActivity {
         requestCapture();
     }
 
+    /** The uid of the app picked in the list, or -1 for all apps. */
+    private int chosenUid() {
+        String pkg = prefs.getString("pkg", "");
+        if (!pkg.isEmpty()) {
+            try {
+                return getPackageManager().getApplicationInfo(pkg, 0).uid;
+            } catch (PackageManager.NameNotFoundException ignored) {
+            }
+        }
+        return -1;
+    }
+
     private void requestCapture() {
         MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(MEDIA_PROJECTION_SERVICE);
-        // The system prompt is left as is, so Android's own single-app option stays available.
-        startActivityForResult(mpm.createScreenCaptureIntent(), REQ_CAPTURE);
+        // From Android 14 the prompt offers "a single app", which does not choose what is sent
+        // here and does not tell us the choice. Only the app's own list does, so ask for the screen.
+        startActivityForResult(Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+                ? mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+                : mpm.createScreenCaptureIntent(), REQ_CAPTURE);
     }
 
     @Override
@@ -1345,14 +1362,7 @@ public class MainActivity extends AppCompatActivity {
             showProblem("Screen capture permission was declined");
             return;
         }
-        int uid = -1;
-        String pkg = prefs.getString("pkg", "");
-        if (!pkg.isEmpty()) {
-            try {
-                uid = getPackageManager().getApplicationInfo(pkg, 0).uid;
-            } catch (PackageManager.NameNotFoundException ignored) {
-            }
-        }
+        int uid = chosenUid();
         Intent i = new Intent(this, CaptureService.class)
                 .putExtra(CaptureService.EXTRA_UID, uid)
                 .putExtra(CaptureService.EXTRA_MUTE, prefs.getBoolean("mute", false))

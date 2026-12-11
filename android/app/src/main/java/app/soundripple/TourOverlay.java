@@ -7,7 +7,6 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
-import android.os.Build;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -51,9 +50,6 @@ final class TourOverlay extends FrameLayout {
 
     /** direct is "This phone (no relay)". Steps about a hidden part are left out later. */
     private static Step[] allSteps(boolean direct) {
-        // The choice in Android's own prompt only exists from Android 14.
-        String shareWhat = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
-                ? " Choose the entire screen there. The app picked in SoundRipple is still the only one sent." : "";
         return new Step[]{
                 new Step(0, "Welcome to SoundRipple",
                         "It sends this phone's sound to your AirPlay speakers, from the phone itself or "
@@ -101,8 +97,8 @@ final class TourOverlay extends FrameLayout {
                         "Android may first ask for the microphone permission, which it requires for "
                                 + "capturing the phone's sound (SoundRipple does not record from the "
                                 + "microphone), and for notifications. Then Android shows its own "
-                                + "screen-sharing question, every time. SoundRipple cannot change it."
-                                + shareWhat + " While casting the button reads Stop. The line below it says "
+                                + "screen-sharing question, every time."
+                                + " While casting the button reads Stop. The line below it says "
                                 + "what is happening."),
                 new Step(0, "That is all",
                         "Settings brings this tour back at any time. While casting, the notification has "
