@@ -205,6 +205,10 @@ public class MainActivity extends AppCompatActivity {
         muteSwitch = findViewById(R.id.muteSwitch);
         muteSwitch.setChecked(prefs.getBoolean("mute", false));
 
+        MaterialSwitch keepSwitch = findViewById(R.id.keepSwitch);
+        keepSwitch.setChecked(prefs.getBoolean(CaptureService.PREF_KEEP, true));
+        keepSwitch.setOnCheckedChangeListener((view, on) ->
+                prefs.edit().putBoolean(CaptureService.PREF_KEEP, on).apply());
         mobileSwitch = findViewById(R.id.mobileSwitch);
         mobileSwitch.setChecked(prefs.getBoolean(CaptureService.PREF_MOBILE, false));
         mobileSwitch.setOnCheckedChangeListener((view, on) -> saveMobile(on));

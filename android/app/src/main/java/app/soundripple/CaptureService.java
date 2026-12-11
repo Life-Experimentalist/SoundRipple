@@ -81,6 +81,7 @@ public class CaptureService extends Service {
     public static final String PREF_DELAY = "delay";
     /** The user allows casting on mobile data and metered Wi-Fi. Off by default. */
     public static final String PREF_MOBILE = "allowMobile";
+    public static final String PREF_KEEP = "keepAfterClose";
     /** Which connection the user chose, see isDirect(). */
     public static final String PREF_DIRECT = "direct";
     public static final int DEFAULT_DELAY_MS = 200;
@@ -962,6 +963,17 @@ public class CaptureService extends Service {
         Log.i(TAG, "Stopped: " + finalStatus);
         status = finalStatus;
         CastTile.refresh();
+    }
+
+    /** The app was swiped out of recents. Casting carries on unless the user switched that off. */
+    @Override
+    public void onTaskRemoved(Intent rootIntent) {
+        if (running && !prefs().getBoolean(PREF_KEEP, true)) {
+            shutdown("Stopped");
+            prefs().edit().remove(PREF_STOP_REASON).remove(PREF_STOP_TIME).apply();
+            stopSelf();
+        }
+        super.onTaskRemoved(rootIntent);
     }
 
     @Override
