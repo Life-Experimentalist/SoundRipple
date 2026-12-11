@@ -64,8 +64,8 @@ final class TourOverlay extends FrameLayout {
                                 + "relay does that part."),
                 new Step(R.id.relayCard, "Relay",
                         "Paste your relay's address, with its token. It starts with ws:// or wss://. You "
-                                + "can give several, one per line, and they are tried in order. The Advanced "
-                                + "part is only for a relay behind Cloudflare Access."),
+                                + "can give several, one per line, and they are tried in order. The Cloudflare Access "
+                                + "part is only for a relay behind it."),
                 new Step(R.id.appCard, "What to cast",
                         "All apps, or just one. Calls are never sent, and some apps do not allow their "
                                 + "sound to be captured."),
@@ -81,6 +81,16 @@ final class TourOverlay extends FrameLayout {
                                 + "done on the relay, not in this app."),
                 new Step(R.id.volumeCard, "Speaker volume",
                         "Once a cast is playing, this slider sets how loud the speakers are."),
+                new Step(R.id.startButton, "Start casting",
+                        "Android may first ask for the microphone permission, which it requires for "
+                                + "capturing the phone's sound (SoundRipple does not record from the "
+                                + "microphone), and for notifications. Then Android shows its own "
+                                + "screen-sharing question, every time."
+                                + " While casting the button reads Stop. The line below it says "
+                                + "what is happening."),
+                new Step(R.id.moreButton, "Advanced settings",
+                        "The rest is in here: the relay address, turning this phone down, closing the app, "
+                                + "mobile data and delay. You can leave it closed."),
                 new Step(R.id.muteCard, "Turn this phone down",
                         "Normally the phone keeps playing the sound too. With this on, its media volume goes "
                                 + "to the lowest step while casting and back when you stop. A change takes "
@@ -93,13 +103,6 @@ final class TourOverlay extends FrameLayout {
                         "How much sound is held back before it plays. Raise it if you hear stutters, lower "
                                 + "it for less lag. Changing it while casting causes a gap of a couple of "
                                 + "seconds."),
-                new Step(R.id.startButton, "Start casting",
-                        "Android may first ask for the microphone permission, which it requires for "
-                                + "capturing the phone's sound (SoundRipple does not record from the "
-                                + "microphone), and for notifications. Then Android shows its own "
-                                + "screen-sharing question, every time."
-                                + " While casting the button reads Stop. The line below it says "
-                                + "what is happening."),
                 new Step(0, "That is all",
                         "Settings brings this tour back at any time. While casting, the notification has "
                                 + "a Stop button. If you add the SoundRipple tile to Quick Settings, it "

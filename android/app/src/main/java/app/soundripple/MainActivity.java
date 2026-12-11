@@ -181,7 +181,7 @@ public class MainActivity extends AppCompatActivity {
         advancedToggle.setOnClickListener(v -> {
             boolean show = advanced.getVisibility() != View.VISIBLE;
             advanced.setVisibility(show ? View.VISIBLE : View.GONE);
-            advancedToggle.setText(show ? "Advanced: Cloudflare Access  ▴" : "Advanced: Cloudflare Access  ▾");
+            advancedToggle.setText(show ? "Cloudflare Access  ▴" : "Cloudflare Access  ▾");
         });
 
 
@@ -217,6 +217,10 @@ public class MainActivity extends AppCompatActivity {
         mobileSwitch.setChecked(prefs.getBoolean(CaptureService.PREF_MOBILE, false));
         mobileSwitch.setOnCheckedChangeListener((view, on) -> saveMobile(on));
         showConnection();
+        findViewById(R.id.moreButton).setOnClickListener(v -> {
+            prefs.edit().putBoolean("advancedOpen", !prefs.getBoolean("advancedOpen", false)).apply();
+            showConnection();
+        });
         networkButton = findViewById(R.id.networkButton);
         networkButton.setOnClickListener(v -> allowNetwork());
 
@@ -652,15 +656,25 @@ public class MainActivity extends AppCompatActivity {
     private void showConnection() {
         boolean direct = CaptureService.isDirect(prefs);
         int forRelay = direct ? View.GONE : View.VISIBLE;
-        findViewById(R.id.relayCard).setVisibility(forRelay);
+        boolean more = prefs.getBoolean("advancedOpen", false);
+        int extra = more ? View.VISIBLE : View.GONE;
+        // The address box is needed until a relay is set up; after that it is an advanced thing.
+        boolean noAddress = prefs.getString("url", "").trim().isEmpty();
+        findViewById(R.id.relayCard).setVisibility(more || noAddress ? forRelay : View.GONE);
+        findViewById(R.id.muteCard).setVisibility(extra);
+        findViewById(R.id.keepCard).setVisibility(extra);
         // This phone (no relay) only runs on Wi-Fi or Ethernet, so this switch decides nothing there.
-        findViewById(R.id.mobileCard).setVisibility(forRelay);
+        findViewById(R.id.mobileCard).setVisibility(more ? forRelay : View.GONE);
+        findViewById(R.id.delayCard).setVisibility(extra);
+        ((Button) findViewById(R.id.moreButton)).setText(more
+                ? "Advanced settings  ▴" : "Advanced settings  ▾");
         ((TextView) findViewById(R.id.connectionHelp)).setText(direct
                 ? "This phone finds the AirPlay speakers on your Wi-Fi and plays to them itself, so "
                         + "nothing else is needed. New and experimental. A speaker that asks for a code, "
                         + "such as an Apple TV, can be paired from the speaker list."
-                : "A relay on a computer on the speakers' network does the AirPlay part. Enter its "
-                        + "address below.");
+                : "A relay on a computer on the speakers' network does the AirPlay part. "
+                        + (noAddress ? "Tap one when it is found, or paste its access link below."
+                        : "Its address is under Advanced settings."));
     }
 
     private void saveMobile(boolean allowed) {
