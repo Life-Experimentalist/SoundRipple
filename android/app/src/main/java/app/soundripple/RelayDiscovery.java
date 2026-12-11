@@ -119,6 +119,8 @@ final class RelayDiscovery {
         final boolean secure;
         final String name;
         final boolean verified;
+        /** It would give this phone a key if asked. */
+        boolean join;
 
         Found(String host, int port, boolean secure, String name, boolean verified) {
             this.host = host;
@@ -708,7 +710,9 @@ final class RelayDiscovery {
                     // this one gave nothing
                 }
                 if (a != null) {
-                    found.add(new Found(targets.get(i).host, targets.get(i).port, secure, a.name, a.verified));
+                    Found one = new Found(targets.get(i).host, targets.get(i).port, secure, a.name, a.verified);
+                    one.join = a.join;
+                    found.add(one);
                 }
             }
         } finally {

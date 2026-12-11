@@ -412,7 +412,7 @@ public class MainActivity extends AppCompatActivity {
         // "This phone" was picked by hand: a fresh install only has it as the default.
         boolean mayJoin = savedAddresses().isEmpty()
                 && (!CaptureService.isDirect(prefs) || !prefs.contains(CaptureService.PREF_DIRECT));
-        if (searching || CaptureService.running || CaptureService.isDirect(prefs) && !mayJoin
+        if (searching || CaptureService.running
                 || SystemClock.elapsedRealtime() - lastSearch < SEARCH_GAP_MS && lastSearch != 0) {
             return;
         }
@@ -429,6 +429,14 @@ public class MainActivity extends AppCompatActivity {
                 }
                 if (joined == null) {
                     found = RelayFinder.find(app, saved);
+                    if (found.isEmpty() && !saved.isEmpty()) {
+                        // No relay knows the saved token. One that lets phones in is still offered.
+                        for (RelayDiscovery.Found f : RelayFinder.find(app, new ArrayList<>())) {
+                            if (f.join) {
+                                found.add(f);
+                            }
+                        }
+                    }
                 }
             } catch (RuntimeException failed) {
                 // nothing found
@@ -450,8 +458,12 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void useJoined(RelayDiscovery.Joined relay) {
-        prefs.edit().putString("url", relay.line).putBoolean(CaptureService.PREF_DIRECT, false).apply();
-        urlField.setText(relay.line);
+        // Switching to Relay below must not search again and hide what this says.
+        lastSearch = SystemClock.elapsedRealtime();
+        String lines = RelayDiscovery.mergeLines(java.util.Collections.singletonList(relay.line),
+                urlField.getText().toString());
+        prefs.edit().putString("url", lines).putBoolean(CaptureService.PREF_DIRECT, false).apply();
+        urlField.setText(lines);
         modeGroup.check(R.id.modeRelay);
         problem = "";
         showConnection();
@@ -459,7 +471,8 @@ public class MainActivity extends AppCompatActivity {
         nearbyBox.setVisibility(View.VISIBLE);
         nearbyButton.setVisibility(View.GONE);
         String who = relay.name.isEmpty() ? "SoundRipple relay" : relay.name;
-        nearbyText.setText("Connected to " + who + " (" + relay.host + "). Nothing to type.");
+        nearbyText.setText("Connected to " + who + " (" + relay.host + "). Nothing to type. "
+                + "Press Start casting.");
     }
 
     private void hideNearby() {
@@ -475,12 +488,13 @@ public class MainActivity extends AppCompatActivity {
         }
         nearby = null;
         for (RelayDiscovery.Found f : found) {
-            if (!known.contains(f.host + ":" + f.port)) {
+            // A saved address that no longer takes the saved key can be joined again.
+            if (f.join && !f.verified || !known.contains(f.host + ":" + f.port)) {
                 nearby = f;
                 break;
             }
         }
-        if (nearby == null || CaptureService.isDirect(prefs)) {
+        if (nearby == null) {
             hideNearby();
             return;
         }
@@ -489,17 +503,55 @@ public class MainActivity extends AppCompatActivity {
         if (nearby.verified) {
             nearbyText.setText("Relay found: " + who + ". It knows your token.");
             nearbyButton.setVisibility(View.VISIBLE);
+        } else if (nearby.join) {
+            nearbyText.setText("Relay found: " + who + ".");
+            nearbyButton.setVisibility(View.VISIBLE);
         } else {
-            nearbyText.setText("Relay found: " + who + ". To use it, open the setup link from its owner "
-                    + "or paste it in the box above.");
+            nearbyText.setText("Relay found: " + who + ". It needs an access link: ask its owner, then "
+                    + "open the link or paste it in the relay address box.");
             nearbyButton.setVisibility(View.GONE);
         }
     }
 
-    /** One tap: puts the verified relay first, remembers it with the saved token, and starts. */
+    /** Asks the tapped relay for a key of this phone's own. */
+    private void joinNearby(RelayDiscovery.Found relay) {
+        nearbyButton.setEnabled(false);
+        Context app = getApplicationContext();
+        new Thread(() -> {
+            RelayDiscovery.Joined joined = null;
+            try {
+                joined = RelayFinder.join(app, android.os.Build.MODEL, relay.host);
+            } catch (RuntimeException failed) {
+                // reported below
+            }
+            RelayDiscovery.Joined in = joined;
+            handler.post(() -> {
+                nearbyButton.setEnabled(true);
+                if (isFinishing() || isDestroyed() || CaptureService.running) {
+                    return;
+                }
+                if (in != null) {
+                    useJoined(in);
+                } else {
+                    nearbyButton.setVisibility(View.GONE);
+                    nearbyText.setText("That relay did not let this phone in. Check that both are on "
+                            + "the same Wi-Fi, or paste its access link in the relay address box.");
+                }
+            });
+        }, "relay-join").start();
+    }
+
+    /**
+     * One tap: a verified relay is put first and started with the saved token; one that lets
+     * phones in is joined.
+     */
     private void connectNearby() {
         RelayDiscovery.Found relay = nearby;
         RelayDiscovery.Login login = RelayDiscovery.savedLogin(savedAddresses());
+        if (relay != null && relay.join && !relay.verified) {
+            joinNearby(relay);
+            return;
+        }
         if (relay == null || !relay.verified || login == null) {
             return;
         }
@@ -508,6 +560,7 @@ public class MainActivity extends AppCompatActivity {
                 urlField.getText().toString());
         urlField.setText(merged);
         prefs.edit().putString("url", merged).apply();
+        modeGroup.check(R.id.modeRelay);
         hideNearby();
         onButton();
     }

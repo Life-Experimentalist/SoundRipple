@@ -47,8 +47,13 @@ final class RelayFinder {
      * or a VPN: the sockets are tied to the local network, and only addresses in its own subnet
      * are asked.
      */
-    @SuppressWarnings("deprecation") // getAllNetworks: needed to look underneath a VPN.
     static RelayDiscovery.Joined join(Context context, String deviceName) {
+        return join(context, deviceName, null);
+    }
+
+    /** As above, but only the relay at `only`: the one a person tapped. */
+    @SuppressWarnings("deprecation") // getAllNetworks: needed to look underneath a VPN.
+    static RelayDiscovery.Joined join(Context context, String deviceName, String only) {
         Context app = context.getApplicationContext();
         ConnectivityManager cm = app.getSystemService(ConnectivityManager.class);
         for (Network network : cm.getAllNetworks()) {
@@ -63,7 +68,8 @@ final class RelayFinder {
                     (h, p, s, t) -> RelayDiscovery.probeHello(h, p, s, t,
                             RelayDiscovery.PROBE_TIMEOUT_MS, network.getSocketFactory()),
                     (h, p, n) -> RelayDiscovery.askToJoin(h, p, n, 3000, network.getSocketFactory()),
-                    host -> RelayDiscovery.acceptable(host) && onLink(link, host), deviceName);
+                    host -> (only == null || only.equals(host))
+                            && RelayDiscovery.acceptable(host) && onLink(link, host), deviceName);
             if (joined != null) {
                 return joined;
             }
