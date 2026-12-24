@@ -8,7 +8,7 @@ Android and Windows are versioned separately (the Android app currently builds `
 - A relay found on the network can be used with one tap.
 - Speaker volume slider.
 - Changing which app is cast applies to a running cast.
-- "Silence this phone" turns the media volume down to one step instead of muting, so other apps can still be heard faintly.
+- "Silence this phone" turns the media volume down to one step instead of muting.
 
 ## Android 1.21
 
