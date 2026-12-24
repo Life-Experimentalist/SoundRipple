@@ -93,6 +93,7 @@ import join
 import live_pcm
 
 log = logging.getLogger("relay")
+VERSION = "1.23"
 
 # Bump when a client written for an older number would no longer work. 1 covers the
 # text frames "speakers" and "delay" and the &target and &delay parameters.
@@ -1350,7 +1351,7 @@ async def run(relay, host, port, listening=None, ssl_context=None):
                          open_timeout=30, process_request=relay.process_request,
                          ssl=ssl_context) as server:
             used = server.sockets[0].getsockname()[1]
-            log.info("Listening on %s:%d%s", host, used, " (TLS)" if ssl_context else "")
+            log.info("SoundRipple relay %s listening on %s:%d%s", VERSION, host, used, " (TLS)" if ssl_context else "")
             if listening:
                 listening(used)
             await asyncio.Future()

@@ -1,6 +1,10 @@
 # Changelog
 
-Android and Windows are versioned separately (the Android app currently builds `versionCode`/`versionName`; the Windows app has its own `VERSION` string), so an entry says which one it's about. Entries start here, at the point this file was added; earlier history is in the git log, not reconstructed here.
+From 1.23 the Android app, the Windows app and the relay share one version number. Older entries say which app they are about. Entries start here, at the point this file was added; earlier history is in the git log, not reconstructed here.
+
+## 1.23
+
+- One version number for the Android app, the Windows app and the relay. No other change.
 
 ## Android 1.22
 

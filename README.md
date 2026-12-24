@@ -19,6 +19,14 @@ The relay is a small Python program that runs on any machine on the same network
 
 Neither app needs a separate relay when it is on the same network as the speakers, because each can run the relay code inside itself. The Windows app calls this This PC mode (see [windows/README.md](windows/README.md)); in its default Auto mode it uses your relay when one answers and This PC otherwise. The Android app calls it This phone (no relay).
 
+## Why run a relay?
+
+If one phone or PC on the same Wi-Fi as the speakers is all you have, you do not need one. A relay is a small always-on box next to the speakers, and it helps when:
+
+- Your phone or PC is on another network, VLAN or guest Wi-Fi. The built-in modes need to be on the speakers' network. With a relay you only need to reach the relay, directly or over your own VPN.
+- Several people or devices cast. They share one relay, which decides who plays on each speaker. This has been tested with fakes, not yet with two real devices taking turns.
+- A speaker asks for a pairing code. You pair once on the relay instead of on every device. (A paired Apple TV has not played sound here yet.)
+
 ## Status
 
 Early software. A solid list of what has and has not been tried is on the [website](https://life-experimentalist.github.io/SoundRipple/#tried). In short:

@@ -85,7 +85,7 @@ From the SoundRipple folder:
 python tools/make_release.py C:\path\to\release
 ```
 
-It packs the last commit of `windows/`, `relay/`, `LICENSE` and `install.ps1`, and uploads nothing. Add `--repo OWNER/NAME` if the files will be attached to a GitHub release, and `--apk` with a path to put an APK beside them. To publish an update, raise the version number, commit, and make the release again.
+It packs the last commit of `windows/`, `relay/`, `LICENSE` and `install.ps1`, and uploads nothing. Add `--repo OWNER/NAME` if the files will be attached to a GitHub release, and `--apk` with a path to put an APK beside them. To publish an update, raise the version number everywhere it appears (see [the Version section](../windows/README.md#version)), commit, and make the release again.
 
 ## Windows warnings and code signing
 

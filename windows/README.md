@@ -139,7 +139,7 @@ Saved to `%APPDATA%\SoundRipple\settings.json`: the mode, addresses, Cloudflare 
 
 ## Version
 
-The version shown next to the subtitle is `VERSION` in `api.py`. Keep it in step with `version` in `pyproject.toml` (a test checks this).
+The version shown next to the subtitle is `VERSION` in `api.py`. The Windows app, the Android app and the relay share one version number. To raise it, change `VERSION` in `api.py` and `relay.py`, `version` in both `pyproject.toml` files, and `versionName` in `android/app/build.gradle` (a test checks these agree), and raise `versionCode` too.
 
 ## Tests
 

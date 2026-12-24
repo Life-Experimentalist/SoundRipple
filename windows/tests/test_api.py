@@ -203,6 +203,14 @@ def test_version_matches_pyproject():
     assert project["project"]["version"].startswith(api_module.VERSION)
 
 
+def test_every_part_has_the_same_version():
+    root = Path(__file__).parent.parent.parent
+    for path, line in (("android/app/build.gradle", "versionName '{}'"),
+                       ("relay/relay.py", 'VERSION = "{}"'),
+                       ("relay/pyproject.toml", 'version = "{}.0"')):
+        assert line.format(api_module.VERSION) in (root / path).read_text(encoding="utf-8"), path
+
+
 def test_delay_is_saved_cleaned_and_reaches_a_running_cast(tmp_path):
     with relay() as r:
         a = make_api(tmp_path)

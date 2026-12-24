@@ -1,6 +1,6 @@
 [project]
 name = "soundripple-relay"
-version = "0.1.0"
+version = "1.23.0"
 description = "Receives phone audio over WebSocket and plays it to HomePods over AirPlay"
 requires-python = ">=3.11"
 dependencies = [
