@@ -1,6 +1,13 @@
 # <img src="logo.svg" alt="" width="36" height="36" align="top"> SoundRipple
 
-Play your phone's or PC's sound on AirPlay speakers (HomePods, Apple TV, other AirPlay receivers) without an Apple device in the chain.
+[![Latest release](https://img.shields.io/github/v/release/Life-Experimentalist/SoundRipple)](https://github.com/Life-Experimentalist/SoundRipple/releases/latest)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
+![Android 10+](https://img.shields.io/badge/Android-10%2B-3ddc84)
+![Windows](https://img.shields.io/badge/Windows-desktop%20app-0078d4)
+
+Play your Android phone's or Windows PC's sound on AirPlay speakers (HomePod, Apple TV and other AirPlay receivers), with no Apple device in between.
+
+[Website](https://life-experimentalist.github.io/SoundRipple/) · [Install](docs/INSTALL.md) · [Relay setup](docs/SETUP.md) · [FAQ](docs/FAQ.md) · [Releases](https://github.com/Life-Experimentalist/SoundRipple/releases)
 
 ```
 phone / PC  --WebSocket, raw audio-->  relay  --AirPlay-->  speakers
@@ -8,15 +15,29 @@ Windows PC ("This PC" mode)  ----------AirPlay----------->  speakers
 Android ("This phone" mode)  ----------AirPlay----------->  speakers
 ```
 
-The relay is a small Python program. It can run on any machine that is on the same network as the speakers: a Raspberry Pi, a mini PC, a NAS, a home server, or the PC you are casting from. The phone or PC only needs to reach the relay's address.
+The relay is a small Python program that runs on any machine on the same network as the speakers: a Raspberry Pi, a mini PC, a NAS, a home server, or the PC you are casting from. The phone or PC only needs to reach the relay's address.
 
-Neither app needs a separate relay when it is on the same network as the speakers: each can run the relay code inside itself. The Windows app calls this This PC mode (see [windows/README.md](windows/README.md)). It can also use a separate relay: in its default Auto mode it uses your relay when one answers and This PC otherwise. The Android app calls it This phone (no relay).
+Neither app needs a separate relay when it is on the same network as the speakers, because each can run the relay code inside itself. The Windows app calls this This PC mode (see [windows/README.md](windows/README.md)); in its default Auto mode it uses your relay when one answers and This PC otherwise. The Android app calls it This phone (no relay).
 
-This phone mode is new. On one phone it has started and listed the speakers. Playing sound from it has not been confirmed, so treat playback as untested. Its Python code was tried on a PC with the same pyatv version, without playing to a speaker. It runs the relay code inside the app with Python ([Chaquopy](https://chaquo.com/chaquopy/)) and an older pyatv (0.16.1) than the relay uses, and the relay inside it only listens to the phone itself. The phone has to be on the same Wi-Fi or Ethernet network as the speakers. A speaker that needs pairing, as some Apple TVs do, can be paired from the speaker list: tap it and type the code it shows. This has only been tried with fakes in automated tests, never on a real phone or a real TV, so treat it as unconfirmed; HomePods need no pairing. The Speakers button shows how many speakers were found. When something fails it also shows whether Python and pyatv started, and the error. A new install with no relay address starts in this mode, and one with a saved relay stays on Relay. With it, a debug build of the APK is about 24 MB. No release build with it has been made, so this does not compare directly with the released 1.9, which is about 13 MB without it. The app now installs only on 64-bit ARM phones, whichever mode you use. Building it needs Python 3.13 on the build machine and a network connection.
+## Status
+
+Early software. A solid list of what has and has not been tried is on the [website](https://life-experimentalist.github.io/SoundRipple/#tried). In short:
+
+- An Android phone casting to HomePods, both through a relay and in This phone mode, has been used on real hardware.
+- The Windows app is covered by automated tests, with no listening test on record.
+- Pairing an Apple TV from the Android app has only been tried with fakes, and a paired Apple TV has not yet played sound here.
+
+This phone mode runs the relay code inside the app with Python ([Chaquopy](https://chaquo.com/chaquopy/)) and pyatv 0.16.1, which is older than the version the relay uses. A speaker that needs pairing can be paired from the speaker list: tap it and type the code it shows. HomePods need no pairing. Building the app needs Python 3.13 on the build machine and a network connection, and it installs only on 64-bit ARM phones.
 
 ## Install the apps
 
-See [docs/INSTALL.md](docs/INSTALL.md) for installing, updating and what Windows or Android may warn about.
+Windows, one line in PowerShell:
+
+```powershell
+irm https://github.com/Life-Experimentalist/SoundRipple/releases/latest/download/install.ps1 | iex
+```
+
+Android has no published APK yet, so build it from `android/` with Android Studio. [docs/INSTALL.md](docs/INSTALL.md) covers installing, updating and what Windows or Android may warn about.
 
 ## Pieces
 
@@ -92,7 +113,7 @@ This only works between devices that use the same relay. The Windows app's This 
 
 AirPlay discovery sometimes misses a speaker for a moment. The relay scans again before giving up and remembers speakers it saw in the last 10 minutes.
 
-On Android, the cast does not send audio over mobile data or metered Wi-Fi until you switch on "Allow casting on mobile data". If Data Saver restricts the app, the cast also waits on metered networks. A waiting cast says why and carries on by itself when the network is allowed. This is not a strict data block: fetching the speaker list is not held back, a little audio may go out in the moment before Android reports that Wi-Fi dropped, and if the app cannot tell what the network is, it lets the cast run. There is also a Quick Settings tile named SoundRipple, which you add from the panel's edit screen. It shows what the cast is doing, stops it with a tap (also from the lock screen), or opens the app to start one. Android still asks for screen capture permission at each start. The mobile data switch and the tile are new in 1.9, and neither has been tried on a phone yet.
+On Android, the cast does not send audio over mobile data or metered Wi-Fi until you switch on "Allow casting on mobile data". If Data Saver restricts the app, the cast also waits on metered networks. A waiting cast says why and carries on by itself when the network is allowed. This is not a strict data block: fetching the speaker list is not held back, a little audio may go out in the moment before Android reports that Wi-Fi dropped, and if the app cannot tell what the network is, it lets the cast run. There is also a Quick Settings tile named SoundRipple, which you add from the panel's edit screen. It shows what the cast is doing, stops it with a tap (also from the lock screen), or opens the app to start one. Android still asks for screen capture permission at each start. Neither the mobile data switch nor the tile has been tried on a phone yet.
 
 ## Reaching the relay from outside
 
@@ -120,7 +141,7 @@ A client can also choose its own delay, from 100 to 2000 ms, with `&delay=N` in 
 
 - Several speakers play at once but are not sample-accurate with each other.
 - Some apps mark their audio as not capturable. Android then delivers silence for them.
-- The phone's own speaker keeps playing unless you silence it (the app has a switch for this).
+- The phone's own speaker keeps playing unless you silence it (the app has a switch for this, which turns the phone's media volume down to one step).
 
 ## License
 

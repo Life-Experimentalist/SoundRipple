@@ -95,7 +95,7 @@
 			"type": "list",
 			"heading": "What is not proven yet",
 			"items": [
-				"Playing sound in the Android app's no-relay mode has not been confirmed. It starts and lists speakers.",
+				"Pairing a speaker from the Android app's no-relay mode has not been tried on real hardware.",
 				"The Android no-relay mode can now pair a speaker that asks for a code, but that has only been tried with fakes, never on a real phone or TV.",
 				"The Android mobile data limit has not been tried on a phone.",
 				"Several speakers play together but are not sample-accurate with each other.",

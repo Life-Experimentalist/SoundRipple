@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SoundRipple: play Android and Windows audio on HomePod</title>
 <meta name="description" content="Free, open source Android and Windows apps that play your phone or PC sound on HomePod and other AirPlay speakers, directly or through a relay you host.">
-<link rel="canonical" href="https://soundripple.example/">
+<link rel="canonical" href="https://life-experimentalist.github.io/SoundRipple/">
 <meta name="theme-color" content="#E4EFEF" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#141416" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
@@ -16,15 +16,15 @@
 <meta property="og:site_name" content="SoundRipple">
 <meta property="og:title" content="SoundRipple: play Android and Windows audio on HomePod">
 <meta property="og:description" content="Free, open source apps that play your phone or PC sound on HomePod and other AirPlay speakers, directly or through a relay you host.">
-<meta property="og:url" content="https://soundripple.example/">
-<meta property="og:image" content="https://soundripple.example/og.png">
+<meta property="og:url" content="https://life-experimentalist.github.io/SoundRipple/">
+<meta property="og:image" content="https://life-experimentalist.github.io/SoundRipple/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Concentric ripple rings spreading from a teal dot, with the words SoundRipple and Android and Windows sound on your HomePod.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="SoundRipple: play Android and Windows audio on HomePod">
 <meta name="twitter:description" content="Free, open source apps that play your phone or PC sound on HomePod and other AirPlay speakers.">
-<meta name="twitter:image" content="https://soundripple.example/og.png">
+<meta name="twitter:image" content="https://life-experimentalist.github.io/SoundRipple/og.png">
 <meta name="twitter:image:alt" content="Concentric ripple rings spreading from a teal dot, with the words SoundRipple and Android and Windows sound on your HomePod.">
 
 <link rel="preload" href="fonts/bricolage.woff2" as="font" type="font/woff2" crossorigin>
@@ -35,13 +35,13 @@
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   "name": "SoundRipple",
-  "url": "https://soundripple.example/",
+  "url": "https://life-experimentalist.github.io/SoundRipple/",
   "description": "Android and Windows apps that play the sound of a phone or PC on AirPlay speakers such as HomePod, directly or through a self-hosted relay.",
   "applicationCategory": "MultimediaApplication",
   "operatingSystem": "Android 10 or newer (64-bit ARM), Windows",
   "isAccessibleForFree": true,
   "license": "https://www.apache.org/licenses/LICENSE-2.0",
-  "image": "https://soundripple.example/og.png",
+  "image": "https://life-experimentalist.github.io/SoundRipple/og.png",
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
 }
 </script>
@@ -252,7 +252,7 @@ footer p{margin:0 0 .4rem;max-width:46ch}
       <a href="#away">Other networks</a>
       <a href="#tried">What is proven</a>
       <a href="#install">Install</a>
-      <a target="_blank" rel="noopener" href="https://github.com/example/soundripple">Source</a>
+      <a target="_blank" rel="noopener" href="https://github.com/Life-Experimentalist/SoundRipple">Source</a>
       <button class="theme" type="button" id="theme" aria-label="Colour theme: System">Theme: System</button>
     </nav>
   </div>
@@ -262,7 +262,7 @@ footer p{margin:0 0 .4rem;max-width:46ch}
       <p class="lead">SoundRipple takes what your phone or PC is playing and sends it to AirPlay speakers, with no Apple device in between. Free and open source.</p>
       <div class="actions">
         <a class="btn solid" href="#ways">Pick a setup</a>
-        <a class="btn" target="_blank" rel="noopener" href="https://github.com/example/soundripple/blob/main/docs/SETUP.md">Read the setup guide</a>
+        <a class="btn" target="_blank" rel="noopener" href="https://github.com/Life-Experimentalist/SoundRipple/blob/main/docs/SETUP.md">Read the setup guide</a>
       </div>
       <p class="status">Early software. It works on the maker's own phone and speakers, and some parts are not tried yet. <a href="#tried">Here is exactly which.</a></p>
     </div>
@@ -279,8 +279,8 @@ footer p{margin:0 0 .4rem;max-width:46ch}
         <div>
           <h3>Phone, straight to the speakers</h3>
           <p class="who">For an Android phone on the same Wi-Fi as the speakers. The phone app runs the AirPlay code inside itself, so nothing else has to be installed. It needs Android 10 or newer on a 64-bit ARM phone.</p>
-          <p class="verdict"><span class="mark open" aria-hidden="true"></span><span>New. On one phone it starts and lists the speakers. Playing sound from this mode is not confirmed yet.</span></p>
-          <p class="links"><a target="_blank" rel="noopener" href="https://github.com/example/soundripple/blob/main/docs/INSTALL.md#android">Install the Android app</a></p>
+          <p class="verdict"><span class="mark solid" aria-hidden="true"></span><span>The maker uses it regularly. Pairing a speaker from this mode has not been tried on real hardware.</span></p>
+          <p class="links"><a target="_blank" rel="noopener" href="https://github.com/Life-Experimentalist/SoundRipple/blob/main/docs/INSTALL.md#android">Install the Android app</a></p>
         </div>
         <div class="path" role="img" aria-label="Your phone sends sound over AirPlay to the speaker, all on your home Wi-Fi">
           <div class="home"><span class="label">home Wi-Fi</span>
@@ -295,7 +295,7 @@ footer p{margin:0 0 .4rem;max-width:46ch}
           <h3>PC, straight to the speakers</h3>
           <p class="who">For a Windows PC on the same network as the speakers. The Windows app has a This PC mode that sends AirPlay itself. Its default, Auto, uses your relay when one answers and falls back to This PC.</p>
           <p class="verdict"><span class="mark open" aria-hidden="true"></span><span>Covered by automated tests. We have no listening test of the Windows app on record, so treat it as unconfirmed.</span></p>
-          <p class="links"><a target="_blank" rel="noopener" href="https://github.com/example/soundripple/blob/main/docs/INSTALL.md#windows">Install the Windows app</a><a target="_blank" rel="noopener" href="https://github.com/example/soundripple/blob/main/windows/README.md">Windows guide</a></p>
+          <p class="links"><a target="_blank" rel="noopener" href="https://github.com/Life-Experimentalist/SoundRipple/blob/main/docs/INSTALL.md#windows">Install the Windows app</a><a target="_blank" rel="noopener" href="https://github.com/Life-Experimentalist/SoundRipple/blob/main/windows/README.md">Windows guide</a></p>
         </div>
         <div class="path" role="img" aria-label="Your PC sends sound over AirPlay to the speaker, all on your home network">
           <div class="home"><span class="label">home network</span>
@@ -310,7 +310,7 @@ footer p{margin:0 0 .4rem;max-width:46ch}
           <h3>Phone or PC, through a relay</h3>
           <p class="who">A relay is a small Python program on a machine that stays on at home: a Raspberry Pi, a mini PC, a NAS, or a PC. Your devices send it audio and it talks AirPlay to the speakers. Several phones and PCs can share one relay, and it decides who plays on each speaker. This is the setup for casting from outside your home.</p>
           <p class="verdict"><span class="mark solid" aria-hidden="true"></span><span>Tried on real HomePods with an Android phone, and the sound came out clean. A phone has also reached the relay over a VPN.</span></p>
-          <p class="links"><a target="_blank" rel="noopener" href="https://github.com/example/soundripple/blob/main/docs/SETUP.md">Set up a relay</a><a target="_blank" rel="noopener" href="https://github.com/example/soundripple/blob/main/docs/AGENT_SETUP.md">Have an AI agent do it</a></p>
+          <p class="links"><a target="_blank" rel="noopener" href="https://github.com/Life-Experimentalist/SoundRipple/blob/main/docs/SETUP.md">Set up a relay</a><a target="_blank" rel="noopener" href="https://github.com/Life-Experimentalist/SoundRipple/blob/main/docs/AGENT_SETUP.md">Have an AI agent do it</a></p>
         </div>
         <div class="path" role="img" aria-label="Your phone or PC, anywhere, sends audio over your own VPN to the relay at home. The relay sends AirPlay to the speaker, inside your home network.">
           <div class="node"><svg aria-hidden="true"><use href="#i-phone"/></svg>phone or PC</div>
@@ -343,7 +343,7 @@ footer p{margin:0 0 .4rem;max-width:46ch}
           <li>The apps take several relay addresses and try them in order, home address first, so the same setup works on every network you use.</li>
         </ul>
         <p class="caveat">The VPN routes are written up in the docs. A phone has been tried over one VPN, but the other routes, including Cloudflare WARP, have not been tested with SoundRipple. Android runs one VPN at a time, so pick the one your phone can keep on.</p>
-        <p><a target="_blank" rel="noopener" href="https://github.com/example/soundripple#reaching-the-relay-from-outside">Read how to reach a relay from outside</a></p>
+        <p><a target="_blank" rel="noopener" href="https://github.com/Life-Experimentalist/SoundRipple#reaching-the-relay-from-outside">Read how to reach a relay from outside</a></p>
       </div>
     </div>
   </div>
@@ -392,40 +392,38 @@ footer p{margin:0 0 .4rem;max-width:46ch}
 <section id="install" class="install">
   <div class="wrap">
     <h2>Install</h2>
-    <p class="intro">There is no public download yet, so there is no download button here. For now you build a release from the source and install from that. The steps below are the short version, and the full guide covers updates and the warnings Windows and Android may show.</p>
+    <p class="intro">The Windows app installs with one line. The Android app has no published APK yet, so you build it from the source. The full guide covers updates and the warnings Windows and Android may show.</p>
     <div class="steps">
       <div>
         <h3>Windows app</h3>
-        <p>Needs internet to fetch Python packages. No admin rights.</p>
-<pre>powershell -ExecutionPolicy RemoteSigned `
-  -File C:\path\to\release\install.ps1 `
-  -Source C:\path\to\release</pre>
+        <p>Run this in PowerShell. It needs internet to fetch Python packages, and no admin rights.</p>
+<pre>irm https://github.com/Life-Experimentalist/SoundRipple/releases/latest/download/install.ps1 | iex</pre>
         <p>Then open SoundRipple from the Start menu.</p>
       </div>
       <div>
         <h3>Android app</h3>
-        <p>Copy the APK to the phone and open it. Android asks you to allow installing from that app. Builds are not signed for release yet, and the app does not update itself.</p>
+        <p>Build the APK from the <code>android</code> folder with Android Studio, copy it to the phone and open it. The app does not update itself.</p>
       </div>
       <div>
         <h3>Relay</h3>
         <p>One command on a Debian or Ubuntu machine on your home network:</p>
-<pre>curl -fsSL https://github.com/example/soundripple/raw/main/deploy/install.sh | bash</pre>
+<pre>curl -fsSL https://github.com/Life-Experimentalist/SoundRipple/raw/main/deploy/install.sh | bash</pre>
         <p>Or step by step, if you want to read it first:</p>
 <pre>sudo apt install -y git python3-venv
-git clone https://github.com/example/soundripple
-cd soundripple
+git clone https://github.com/Life-Experimentalist/SoundRipple
+cd SoundRipple
 bash deploy/install.sh</pre>
         <p>It prints a token at the end. Keep it private.</p>
       </div>
     </div>
     <div class="docs">
-      <a target="_blank" rel="noopener" href="https://github.com/example/soundripple/blob/main/docs/INSTALL.md">Install guide</a>
-      <a target="_blank" rel="noopener" href="https://github.com/example/soundripple/blob/main/docs/SETUP.md">Relay setup in plain steps</a>
-      <a target="_blank" rel="noopener" href="https://github.com/example/soundripple/blob/main/docs/FAQ.md">FAQ</a>
+      <a target="_blank" rel="noopener" href="https://github.com/Life-Experimentalist/SoundRipple/blob/main/docs/INSTALL.md">Install guide</a>
+      <a target="_blank" rel="noopener" href="https://github.com/Life-Experimentalist/SoundRipple/blob/main/docs/SETUP.md">Relay setup in plain steps</a>
+      <a target="_blank" rel="noopener" href="https://github.com/Life-Experimentalist/SoundRipple/blob/main/docs/FAQ.md">FAQ</a>
     </div>
     <div class="agent">
       <h3>Or let an AI agent set up the relay</h3>
-      <p>Paste this into Claude Code, Codex, Gemini CLI or Cursor, opened in the SoundRipple folder. It asks before installing anything and never reads your token. There are <a target="_blank" rel="noopener" href="https://github.com/example/soundripple/blob/main/docs/AGENT_SETUP.md">more prompts in the docs</a>.</p>
+      <p>Paste this into Claude Code, Codex, Gemini CLI or Cursor, opened in the SoundRipple folder. It asks before installing anything and never reads your token. There are <a target="_blank" rel="noopener" href="https://github.com/Life-Experimentalist/SoundRipple/blob/main/docs/AGENT_SETUP.md">more prompts in the docs</a>.</p>
 <pre>Help me set up a SoundRipple relay so my phone or PC can play sound on my AirPlay speakers (HomePod and similar). I do not write code, so give me one step at a time, say in plain words what each step does, and wait for the result before the next.
 
 First read skills/soundripple-relay-setup/SKILL.md and docs/SETUP.md in this folder and follow them. deploy/install.sh and relay/relay.py are the source of truth: read them before giving me a command that is not in those two files.
@@ -448,12 +446,12 @@ Start by asking what I want to cast from (Windows PC or Android phone), whether 
 <footer>
   <div class="wrap">
     <div>
-      <p>SoundRipple is free software under the <a target="_blank" rel="noopener" href="https://github.com/example/soundripple/blob/main/LICENSE">Apache License 2.0</a>. It has no telemetry and no accounts.</p>
+      <p>SoundRipple is free software under the <a target="_blank" rel="noopener" href="https://github.com/Life-Experimentalist/SoundRipple/blob/main/LICENSE">Apache License 2.0</a>. It has no telemetry and no accounts.</p>
       <p>Not affiliated with Apple. AirPlay and HomePod are trademarks of Apple Inc.</p>
     </div>
     <div>
-      <p><a target="_blank" rel="noopener" href="https://github.com/example/soundripple">Source code</a></p>
-      <p><a target="_blank" rel="noopener" href="https://github.com/example/soundripple/blob/main/CONTRIBUTING.md">Contributing</a></p>
+      <p><a target="_blank" rel="noopener" href="https://github.com/Life-Experimentalist/SoundRipple">Source code</a></p>
+      <p><a target="_blank" rel="noopener" href="https://github.com/Life-Experimentalist/SoundRipple/blob/main/CONTRIBUTING.md">Contributing</a></p>
     </div>
   </div>
 </footer>

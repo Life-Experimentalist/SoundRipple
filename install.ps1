@@ -3,7 +3,7 @@
 # It runs the app from its source with uv, so there is no downloaded .exe.
 # A "source" is a folder, or an https address, that holds version.json and
 # soundripple-source.zip (tools\make_release.py makes both). For a GitHub repository that is
-#   https://github.com/OWNER/REPO/releases/latest/download
+#   https://github.com/Life-Experimentalist/SoundRipple/releases/latest/download
 #
 #   powershell -File install.ps1 -Source C:\path\to\release      install
 #   powershell -File install.ps1 -Update                         update from the saved source

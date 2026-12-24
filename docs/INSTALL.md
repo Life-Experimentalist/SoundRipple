@@ -1,6 +1,6 @@
 # Installing and updating the apps
 
-Nothing is published online yet, so every command here needs a release that you or someone you trusts made (see [Making a release](#making-a-release)). To set up a relay, see [SETUP.md](SETUP.md).
+Windows releases are on the [releases page](https://github.com/Life-Experimentalist/SoundRipple/releases). There is no published Android APK yet, so the phone app is built from the source. To set up a relay, see [SETUP.md](SETUP.md).
 
 | You want to cast from | Do this |
 |---|---|
@@ -9,6 +9,14 @@ Nothing is published online yet, so every command here needs a release that you 
 | Either, away from home | Do one of the above, then [set up a relay](SETUP.md) |
 
 ## Windows
+
+The quickest way, in PowerShell:
+
+```powershell
+irm https://github.com/Life-Experimentalist/SoundRipple/releases/latest/download/install.ps1 | iex
+```
+
+Then open SoundRipple from the Start menu. To install from a folder or your own server, read on.
 
 You need a release folder (or an `https` address) that holds `install.ps1`, `version.json` and `soundripple-source.zip`. Then:
 
@@ -33,7 +41,7 @@ The one-line commands below do not save the script as a file, so this does not a
 From a GitHub release made with `--repo` (one line):
 
 ```powershell
-irm https://github.com/OWNER/REPO/releases/latest/download/install.ps1 | iex
+irm https://github.com/Life-Experimentalist/SoundRipple/releases/latest/download/install.ps1 | iex
 ```
 
 From any other `https` address:
@@ -88,7 +96,7 @@ It packs the last commit of `windows/`, `relay/`, `LICENSE` and `install.ps1`, a
 
 ## Android
 
-You need an APK, an Android 10 or newer phone, and a 64-bit ARM processor (most recent phones). Then:
+You need an APK (build one from `android/` with Android Studio), an Android 10 or newer phone, and a 64-bit ARM processor (most recent phones). Then:
 
 1. Copy the APK to the phone and open it.
 2. Android asks you to allow installing apps from the app you opened it with. Allow it, then install.

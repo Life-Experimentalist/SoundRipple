@@ -2,6 +2,28 @@
 
 Android and Windows are versioned separately (the Android app currently builds `versionCode`/`versionName`; the Windows app has its own `VERSION` string), so an entry says which one it's about. Entries start here, at the point this file was added; earlier history is in the git log, not reconstructed here.
 
+## Android 1.22
+
+- Simpler main screen, with the less used options in an Advanced section.
+- A relay found on the network can be used with one tap.
+- Speaker volume slider.
+- Changing which app is cast applies to a running cast.
+- "Silence this phone" turns the media volume down to one step instead of muting, so other apps can still be heard faintly.
+
+## Android 1.21
+
+- A switch chooses whether casting carries on after the app is closed.
+
+## Android 1.20, Windows 1.12
+
+- Several speakers chosen by one sender are fed from a shared audio feed, to keep them in step.
+- Speakers that still need pairing are blocked from being picked.
+- Windows: taskbar and Start menu icons fixed.
+
+## Android 1.19
+
+- The app can join a relay on the home network by itself, without typing the token.
+
 ## Android 1.18
 
 - Casting one chosen app no longer switches to all apps. Before, if that app was silent for 4 seconds after Start while another one played, everything was sent.

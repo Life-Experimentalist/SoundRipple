@@ -5,7 +5,7 @@
 # On the machine, from a copy of this repo:
 #     bash deploy/install.sh --target "Living Room" --volume 20
 # Or in one command, which downloads the source first:
-#     curl -fsSL https://github.com/example/soundripple/raw/main/deploy/install.sh | bash -s -- --target "Living Room"
+#     curl -fsSL https://github.com/Life-Experimentalist/SoundRipple/raw/main/deploy/install.sh | bash -s -- --target "Living Room"
 #
 # It creates ~/soundripple with its own Python venv, writes a config file with a
 # freshly generated token, and installs one systemd service called soundripple.
@@ -39,7 +39,7 @@ SELF="${BASH_SOURCE[0]:-}"
 SRC=""
 if [ -n "$SELF" ]; then SRC="$(cd "$(dirname "$SELF")/.." && pwd)/relay"; fi
 if [ ! -f "$SRC/relay.py" ]; then
-  REPO="${SOUNDRIPPLE_REPO:-https://github.com/example/soundripple}"
+  REPO="${SOUNDRIPPLE_REPO:-https://github.com/Life-Experimentalist/SoundRipple}"
   TMP="$(mktemp -d)"
   trap 'rm -rf "$TMP"' EXIT
   echo "Downloading SoundRipple from $REPO"

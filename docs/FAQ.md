@@ -32,4 +32,4 @@ We do not know. Casting to a Mac has not been tried or confirmed in this project
 
 In "This phone (no relay)" mode the app runs the relay code inside itself, using Python and pyatv (through Chaquopy). It has to start Python and then scan the network for speakers, and that takes a couple of seconds. We have not measured how long each part takes.
 
-When the scan is done, the Speakers button shows how many speakers were found. If something fails, the app also says whether Python and pyatv started, and shows the error. Playing sound from this mode has not been confirmed yet, so treat it as untested.
+When the scan is done, the Speakers button shows how many speakers were found. If something fails, the app also says whether Python and pyatv started, and shows the error. The maker plays sound this way regularly. Pairing a speaker from this mode has not been tried on real hardware.
