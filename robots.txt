@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://soundripple.example/sitemap.xml
+Sitemap: https://life-experimentalist.github.io/SoundRipple/sitemap.xml
